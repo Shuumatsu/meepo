@@ -1,0 +1,1 @@
+Do follow @AGENTS.md

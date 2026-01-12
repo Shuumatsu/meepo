@@ -1,0 +1,10 @@
+(include_subdirs qualified)
+
+(library
+ (name meepo_core)
+ (public_name meepo.core))
+
+(rule
+ (with-stdout-to
+  version.ml
+  (echo "let current = \"%{version:meepo}\"\n")))
