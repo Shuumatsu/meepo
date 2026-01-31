@@ -1,14 +1,11 @@
-open Meepo_core.Engine.Shard
+module Shard = Meepo_core.Engine.Shard
 
 let () =
-  let store = Store.create () in
-  assert (Store.get store "key" = Ok None);
-  Store.set store "key" "value";
-  assert (Store.get store "key" = Ok (Some "value"));
-  assert (Store.delete store "key");
-  assert (not (Store.delete store "key"));
-  assert (Store.push_back store "list" [ "a"; "b" ] = Ok { Store.length = 2; created = true });
-  assert (Store.get store "list" = Error Meepo_core.Engine.Operation.Wrong_type);
-  assert (Store.pop_front store "list" = Ok (Some "a"));
-  assert (Store.pop_front store "list" = Ok (Some "b"));
-  assert (Store.pop_front store "list" = Ok None)
+  let shard = Shard.create () in
+  ignore (Shard.wait shard "work" 1 : Shard.Waiter_id.t);
+  let cancelled = Shard.wait shard "work" 2 in
+  assert (Shard.cancel shard cancelled = Some 2);
+  let outcomes, handoffs = Shard.run shard [ Meepo_core.Engine.Operation.Push_back ("work", [ "item" ]) ] in
+  assert (outcomes = [ Meepo_core.Engine.Operation.Pushed (Ok 1) ]);
+  assert (handoffs = [ { Shard.waiter = 1; element = "item" } ]);
+  assert (Shard.pop_front shard "work" = Ok None)
