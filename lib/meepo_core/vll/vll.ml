@@ -10,7 +10,6 @@ module Registration_id = Slots.Ticket
 type admitted = { id : Registration_id.t; key : Sort_key.t; granted : bool }
 type advanced = { granted : bool; unblocked : Registration_id.t option }
 type 'payload departed = { key : Sort_key.t; payload : 'payload; granted : Registration_id.t option }
-type rejection = Granted_successor of Sort_key.t
 type not_outstanding = Not_outstanding
 type 'payload registration = { id : Registration_id.t; key : Sort_key.t; granted : bool; payload : 'payload; access : Access.t }
 type phase = Queued | Granted
@@ -85,25 +84,30 @@ let grant_queued_head vll =
       Some entry.id
   | Some _ | None -> None
 
-let admit vll ~proposal access payload : (admitted, rejection) result =
+let admit vll ~proposal access payload ~anchor_at_tail : admitted =
   let rec place successor = function
-    | None -> Ok successor
+    | None -> Some successor
     | Some node ->
         let later = Chain.value node in
-        if not (precedes proposal later.key) then Ok successor
-        else if later.phase = Granted && Access.conflicts later.access access then Error (Granted_successor later.key)
+        if not (precedes proposal later.key) then Some successor
+        else if later.phase = Granted && Access.conflicts later.access access then None
         else place (Some node) (Chain.previous node)
   in
-  match place None (Chain.last vll.order) with
-  | Error rejection -> Error rejection
-  | Ok successor ->
-      let phase = if conflicts_before vll successor access ~own:None then Queued else Granted in
-      Occupancy.occupy vll.occupancy access;
-      if phase = Queued then vll.queued <- vll.queued + 1;
-      let id =
-        Slots.insert_with vll.entries (fun id -> Chain.insert_before vll.order successor { id; key = proposal; access; phase; payload })
-      in
-      Ok { id; key = proposal; granted = phase = Granted }
+  let key, successor, phase =
+    match place None (Chain.last vll.order) with
+    | None ->
+        let tail_key = anchor_at_tail () in
+        if Option.fold ~none:false ~some:(fun tail -> not (precedes (key_of tail) tail_key)) (Chain.last vll.order) then
+          invalid_arg "Vll.admit: the tail anchor must exceed every outstanding key";
+        (tail_key, None, Queued)
+    | Some successor -> (proposal, successor, if conflicts_before vll successor access ~own:None then Queued else Granted)
+  in
+  Occupancy.occupy vll.occupancy access;
+  if phase = Queued then vll.queued <- vll.queued + 1;
+  let id =
+    Slots.insert_with vll.entries (fun id -> Chain.insert_before vll.order successor { id; key; access; phase; payload })
+  in
+  { id; key; granted = phase = Granted }
 
 let advance vll id key =
   match Slots.find vll.entries id with

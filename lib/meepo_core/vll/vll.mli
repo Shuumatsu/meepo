@@ -21,7 +21,6 @@ type 'payload t
 type admitted = { id : Registration_id.t; key : Sort_key.t; granted : bool }
 type advanced = { granted : bool; unblocked : Registration_id.t option }
 type 'payload departed = { key : Sort_key.t; payload : 'payload; granted : Registration_id.t option }
-type rejection = Granted_successor of Sort_key.t
 type not_outstanding = Not_outstanding
 type 'payload registration = { id : Registration_id.t; key : Sort_key.t; granted : bool; payload : 'payload; access : Access.t }
 
@@ -30,7 +29,7 @@ val create : bucket_bits:int -> 'payload t
 val bucket : 'payload t -> int -> int
 val access : 'payload t -> (int * Mode.t) list -> Access.t
 val grants_at_tail : 'payload t -> Access.t -> bool
-val admit : 'payload t -> proposal:Sort_key.t -> Access.t -> 'payload -> (admitted, rejection) result
+val admit : 'payload t -> proposal:Sort_key.t -> Access.t -> 'payload -> anchor_at_tail:(unit -> Sort_key.t) -> admitted
 val advance : 'payload t -> Registration_id.t -> Sort_key.t -> (advanced, not_outstanding) result
 val depart : 'payload t -> Registration_id.t -> ('payload departed, not_outstanding) result
 val sweep : 'payload t -> budget:int -> Registration_id.t list

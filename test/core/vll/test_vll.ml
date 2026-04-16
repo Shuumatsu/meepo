@@ -13,8 +13,15 @@ let vll_with_a_bucket_per_hash hashes =
   Alcotest.(check int) "every hash of the scenario has its own bucket" (List.length hashes) (List.length buckets);
   vll
 
+let tail_key_after vll proposal =
+  let tail =
+    List.fold_left (fun _ (registration : _ Vll.registration) -> Sort_key.to_int registration.key) 0 (Vll.registrations vll)
+  in
+  key (max proposal tail + 1)
+
 let admit vll proposal accesses payload =
-  let admitted = Result.get_ok (Vll.admit vll ~proposal:(key proposal) (Vll.access vll accesses) payload) in
+  let anchor = tail_key_after vll proposal in
+  let admitted = Vll.admit vll ~proposal:(key proposal) (Vll.access vll accesses) payload ~anchor_at_tail:(fun () -> anchor) in
   Vll.check_invariants vll;
   admitted
 
@@ -59,16 +66,26 @@ let only_a_sweep_grants_a_queued_registration_behind_the_head () =
   Alcotest.(check bool) "no sweep is due" false (Vll.needs_sweep vll);
   Alcotest.check (queue_of Alcotest.char) "both remain granted" [ (3, true, 'C'); (5, true, 'E') ] (queue vll)
 
-let a_granted_successor_rejects_an_earlier_proposal () =
-  let vll = vll_with_a_bucket_per_hash [ 1; 2 ] in
-  ignore (granted (admit vll 10 [ (1, write) ] 10));
-  ignore (granted (admit vll 20 [ (2, write) ] 20));
-  let result = Vll.admit vll ~proposal:(key 5) (Vll.access vll [ (1, read); (2, read) ]) 5 in
-  Alcotest.(check (list (triple int bool int))) "only granted entries are registered" [ (10, true, 10); (20, true, 20) ] (queue vll);
-  Alcotest.(check bool) "a successor reports its conflicting key" true
-    (match result with Error (Vll.Granted_successor at) -> Sort_key.compare at (key 20) = 0 | Ok _ -> false)
+let a_conflict_with_a_granted_successor_anchors_at_the_tail () =
+  let x, y, z = (1, 2, 3) in
+  let vll = vll_with_a_bucket_per_hash [ x; y; z ] in
+  ignore (granted (admit vll 10 [ (x, write) ] 10));
+  ignore (granted (admit vll 20 [ (y, write) ] 20));
+  ignore (granted (admit vll 30 [ (z, read) ] 30));
+  let anchored = admit vll 5 [ (x, read); (y, read); (z, read) ] 5 in
+  Alcotest.(check int) "anchored behind the tail" 31 (Sort_key.to_int anchored.key);
+  Alcotest.(check bool) "queued behind the writers" false anchored.granted;
+  Alcotest.(check bool)
+    "the anchored reader blocks a later writer of z" false
+    (Vll.grants_at_tail vll (Vll.access vll [ (z, write) ]));
+  let middle = admit vll 25 [ (x, read); (z, read) ] 25 in
+  Alcotest.(check int) "admitted in place among shared readers" 25 (Sort_key.to_int middle.key);
+  Alcotest.(check bool) "queued behind the writer of x" false middle.granted;
+  Alcotest.check (queue_of Alcotest.int) "the order"
+    [ (10, true, 10); (20, true, 20); (25, false, 25); (30, true, 30); (31, false, 5) ]
+    (queue vll)
 
 let () =
   Alcotest.run "vll"
     [ ("order", [ Alcotest.test_case "a sweep grants a disjoint waiter" `Quick only_a_sweep_grants_a_queued_registration_behind_the_head;
-                  Alcotest.test_case "a later grant rejects the proposal" `Quick a_granted_successor_rejects_an_earlier_proposal ]) ]
+                  Alcotest.test_case "a later grant anchors the proposal" `Quick a_conflict_with_a_granted_successor_anchors_at_the_tail ]) ]
