@@ -22,6 +22,8 @@ type 'payload entry = {
   payload : 'payload;
 }
 
+type 'payload suspended_sweep = { cursor : 'payload entry Chain.node; blocked_before : int }
+
 type 'payload t = {
   bucket_bits : int;
   entries : 'payload entry Chain.node Slots.t;
@@ -30,7 +32,11 @@ type 'payload t = {
   scratch : Scratch.t;
   mutable queued : int;
   mutable departed_since_sweep : bool;
+  mutable suspended_sweep : 'payload suspended_sweep option;
 }
+
+type leave = Departure | Relocation
+type 'payload resumption = From_head | Nowhere | From of 'payload suspended_sweep
 
 let max_bucket_bits = Access.max_bucket_bits
 
@@ -45,6 +51,7 @@ let create ~bucket_bits =
     scratch = Scratch.create ~index_count;
     queued = 0;
     departed_since_sweep = false;
+    suspended_sweep = None;
   }
 
 let bucket vll hash = Access.bucket ~bucket_bits:vll.bucket_bits hash
@@ -84,6 +91,32 @@ let grant_queued_head vll =
       Some entry.id
   | Some _ | None -> None
 
+let resumption_after vll leaving leave =
+  match vll.suspended_sweep with
+  | None -> From_head
+  | Some suspended ->
+      vll.suspended_sweep <- None;
+      if leaving == suspended.cursor then
+        match leave with
+        | Relocation -> From_head
+        | Departure -> (
+            match Chain.next suspended.cursor with Some cursor -> From { suspended with cursor } | None -> Nowhere)
+      else if precedes (key_of suspended.cursor) (key_of leaving) then From suspended
+      else From_head
+
+let settle_sweep_after_leave vll resumption =
+  (match resumption with
+  | From suspended when vll.queued > suspended.blocked_before ->
+      vll.suspended_sweep <- Some suspended;
+      vll.departed_since_sweep <- true
+  | From _ | Nowhere ->
+      vll.suspended_sweep <- None;
+      vll.departed_since_sweep <- false
+  | From_head ->
+      vll.suspended_sweep <- None;
+      vll.departed_since_sweep <- vll.queued > 0);
+  if Option.is_none vll.suspended_sweep then Scratch.reset vll.scratch
+
 let admit vll ~proposal access payload ~anchor_at_tail : admitted =
   let rec place successor = function
     | None -> Some successor
@@ -102,6 +135,11 @@ let admit vll ~proposal access payload ~anchor_at_tail : admitted =
         (tail_key, None, Queued)
     | Some successor -> (proposal, successor, if conflicts_before vll successor access ~own:None then Queued else Granted)
   in
+  (match vll.suspended_sweep with
+  | Some suspended when precedes key (key_of suspended.cursor) ->
+      ignore (Scratch.mark vll.scratch access : bool);
+      if phase = Queued then vll.suspended_sweep <- Some { suspended with blocked_before = suspended.blocked_before + 1 }
+  | Some _ | None -> ());
   Occupancy.occupy vll.occupancy access;
   if phase = Queued then vll.queued <- vll.queued + 1;
   let id =
@@ -115,6 +153,7 @@ let advance vll id key =
   | Some node ->
       let entry = Chain.value node in
       if not (precedes entry.key key) then invalid_arg "Vll.advance: the target key must exceed the current key";
+      let resumption = resumption_after vll node Relocation in
       let rec place successor = function
         | Some later when precedes key (key_of later) -> place (Some later) (Chain.previous later)
         | Some _ | None -> successor
@@ -133,7 +172,7 @@ let advance vll id key =
         | Some head when not (Registration_id.equal head id) -> Some head
         | Some _ | None -> None
       in
-      vll.departed_since_sweep <- vll.queued > 0;
+      settle_sweep_after_leave vll resumption;
       Ok ({ granted = entry.phase = Granted; unblocked } : advanced)
 
 let depart vll id =
@@ -141,16 +180,23 @@ let depart vll id =
   | None -> Error Not_outstanding
   | Some node ->
       let entry = Chain.value node in
+      let resumption = resumption_after vll node Departure in
       Chain.remove vll.order node;
       ignore (Slots.remove vll.entries id : _ option);
       Occupancy.release vll.occupancy entry.access;
       if entry.phase = Queued then vll.queued <- vll.queued - 1;
       let granted = grant_queued_head vll in
-      vll.departed_since_sweep <- vll.queued > 0;
+      settle_sweep_after_leave vll resumption;
       Ok ({ key = entry.key; payload = entry.payload; granted } : _ departed)
 
 let sweep vll ~budget =
   vll.departed_since_sweep <- false;
+  let start, blocked_before =
+    match vll.suspended_sweep with
+    | Some suspended -> (Some suspended.cursor, suspended.blocked_before)
+    | None -> (Chain.first vll.order, 0)
+  in
+  vll.suspended_sweep <- None;
   let rec scan cursor blocked_before scanned granted =
     match cursor with
     | Some node when scanned < budget && vll.queued > blocked_before ->
@@ -167,8 +213,10 @@ let sweep vll ~budget =
         scan (Chain.next node) blocked_before (scanned + 1) granted
     | Some _ | None -> (cursor, blocked_before, granted)
   in
-  let _, _, granted = scan (Chain.first vll.order) 0 0 [] in
-  Scratch.reset vll.scratch;
+  let cursor, blocked_before, granted = scan start blocked_before 0 [] in
+  (match cursor with
+  | Some cursor when vll.queued > blocked_before -> vll.suspended_sweep <- Some { cursor; blocked_before }
+  | Some _ | None -> Scratch.reset vll.scratch);
   List.rev granted
 
 let needs_sweep vll = vll.departed_since_sweep
@@ -179,6 +227,7 @@ let registration (entry : _ entry) : _ registration =
 
 let find vll id = Option.map (fun node -> registration (Chain.value node)) (Slots.find vll.entries id)
 let registrations vll = List.map registration (Chain.to_list vll.order)
+let suspended_at vll = Option.map (fun suspended -> key_of suspended.cursor) vll.suspended_sweep
 let is_vacant vll = Occupancy.is_vacant vll.occupancy
 
 let check_invariants vll =
@@ -200,4 +249,24 @@ let check_invariants vll =
   ensure
     (Occupancy.counts_exactly vll.occupancy (accesses_before count))
     "occupancy counts exactly the outstanding registrations";
-  ensure ((not vll.departed_since_sweep) || vll.queued > 0) "a sweep is due only while a registration is queued"
+  ensure ((not vll.departed_since_sweep) || vll.queued > 0) "a sweep is due only while a registration is queued";
+  match vll.suspended_sweep with
+  | None ->
+      ensure (Scratch.is_clear vll.scratch) "no marks remain outside a suspended sweep";
+      ensure
+        (vll.departed_since_sweep || List.for_all blocked (queued_before count))
+        "with no sweep due or suspended, every queued registration conflicts with an earlier one"
+  | Some { cursor; blocked_before } ->
+      let cursor_entry = Chain.value cursor in
+      let scanned =
+        List.length (List.filter (fun (entry : _ entry) -> precedes entry.key cursor_entry.key) (Array.to_list entries))
+      in
+      ensure (scanned < count && entries.(scanned) == cursor_entry) "a suspended sweep stops at an outstanding registration";
+      ensure
+        (Scratch.marks_exactly vll.scratch (accesses_before scanned))
+        "a suspended sweep keeps exactly the marks of the registrations before its cursor";
+      ensure
+        (List.for_all blocked (queued_before scanned))
+        "every queued registration before the cursor conflicts with an earlier one";
+      ensure (List.length (queued_before scanned) = blocked_before) "the blocked count matches the queue before the cursor";
+      ensure (vll.queued > blocked_before) "a suspended sweep leaves a queued registration at or after its cursor"

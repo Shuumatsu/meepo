@@ -15,7 +15,7 @@ depends: [
   "mtime"
   "alcotest" {with-test}
   "qcheck-alcotest" {with-test}
-  "qcheck-core" {with-test}
+  "qcheck-core" {>= "0.90" & with-test}
   "odoc" {with-doc}
 ]
 build: [

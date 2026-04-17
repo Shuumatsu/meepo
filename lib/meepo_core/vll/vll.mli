@@ -37,5 +37,6 @@ val needs_sweep : 'payload t -> bool
 val find : 'payload t -> Registration_id.t -> 'payload registration option
 val is_empty : 'payload t -> bool
 val registrations : 'payload t -> 'payload registration list
+val suspended_at : 'payload t -> Sort_key.t option
 val is_vacant : 'payload t -> bool
 val check_invariants : 'payload t -> unit
