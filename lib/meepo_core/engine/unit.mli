@@ -11,3 +11,5 @@ val both : 'a t -> 'b t -> ('a * 'b) t
 val all : 'a t list -> 'a list t
 val operations : 'a t -> Operation.t list
 val decode : 'a t -> Operation.outcome list -> 'a
+
+val keys : 'a t -> string list

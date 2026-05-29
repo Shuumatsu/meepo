@@ -1,22 +1,24 @@
 type 'a t = {
+  prepend_keys : string list -> string list;
   prepend_operations : Operation.t list -> Operation.t list;
   take : Operation.outcome list -> 'a * Operation.outcome list;
 }
 
 let mismatched () = invalid_arg "Unit: an outcome does not answer its operation"
 
-let single operation answer =
+let single key operation answer =
   {
+    prepend_keys = List.cons key;
     prepend_operations = List.cons operation;
     take = (function outcome :: rest -> (answer outcome, rest) | [] -> mismatched ());
   }
 
-let get key = single (Get key) (function Got value -> value | _ -> mismatched ())
-let set key value = single (Set (key, value)) (function Stored -> () | _ -> mismatched ())
-let delete key = single (Delete key) (function Deleted removed -> removed | _ -> mismatched ())
-let push_back key elements = single (Push_back (key, elements)) (function Pushed length -> length | _ -> mismatched ())
-let pop_front key = single (Pop_front key) (function Popped element -> element | _ -> mismatched ())
-let return value = { prepend_operations = Fun.id; take = (fun outcomes -> (value, outcomes)) }
+let get key = single key (Get key) (function Got value -> value | _ -> mismatched ())
+let set key value = single key (Set (key, value)) (function Stored -> () | _ -> mismatched ())
+let delete key = single key (Delete key) (function Deleted removed -> removed | _ -> mismatched ())
+let push_back key elements = single key (Push_back (key, elements)) (function Pushed length -> length | _ -> mismatched ())
+let pop_front key = single key (Pop_front key) (function Popped element -> element | _ -> mismatched ())
+let return value = { prepend_keys = Fun.id; prepend_operations = Fun.id; take = (fun outcomes -> (value, outcomes)) }
 
 let map convert unit =
   {
@@ -29,6 +31,7 @@ let map convert unit =
 
 let both first second =
   {
+    prepend_keys = (fun later -> first.prepend_keys (second.prepend_keys later));
     prepend_operations = (fun later -> first.prepend_operations (second.prepend_operations later));
     take =
       (fun outcomes ->
@@ -42,3 +45,5 @@ let all units =
 
 let operations unit = unit.prepend_operations []
 let decode unit outcomes = match unit.take outcomes with value, [] -> value | _, _ :: _ -> mismatched ()
+
+let keys unit = unit.prepend_keys []

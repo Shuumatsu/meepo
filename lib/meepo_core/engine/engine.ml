@@ -1,51 +1,52 @@
 type wrong_type = Operation.wrong_type = Wrong_type
 
 module Unit = Unit
+module Unit_tag = Unit_address
+module Message = Site.Message
+module Event = Observer.Event
+module Recorder = Observer.Recorder
 
-type t = (string -> unit) Shard.t
+type t = Site.t
 
 module Handle = struct
-  type 'a state = Waiting | Ready of 'a | Consumed
-  type 'a t = { state : 'a state ref; cancel : unit -> unit; abandon : unit -> unit }
+  type 'a t = { site : Site.t; unit : Unit_address.t; decode : Operation.outcome list -> 'a }
 
   let poll handle =
-    match !(handle.state) with
-    | Waiting -> None
-    | Ready result ->
-        handle.state := Consumed;
-        Some result
-    | Consumed -> invalid_arg "Engine.Handle.poll: the handle has already completed"
+    if not (Site.is_attached handle.site handle.unit) then
+      invalid_arg "Engine.Handle.poll: the handle has given its result or was abandoned";
+    Option.map handle.decode (Site.poll handle.site handle.unit)
 
-  let is_waiter handle = match !(handle.state) with Waiting -> true | Ready _ | Consumed -> false
-  let cancel_wait handle = handle.cancel ()
-  let abandon handle = handle.abandon ()
+  let is_waiter handle = Site.is_waiter handle.site handle.unit
+  let cancel_wait handle = Site.cancel_wait handle.site handle.unit
+  let abandon handle = Site.abandon handle.site handle.unit
 end
 
 type 'a submitted = Ready of 'a | Pending of 'a Handle.t
 
-let single_core = Shard.create
+let on_core ~mailbox ~physical_clock ~bucket_bits ?recorder ?(sweep_needed = ignore) () =
+  Site.create ~mailbox ~physical_clock ~bucket_bits ~recorder ~sweep_needed
 
-let submit shard ~wake:_ unit =
-  let outcomes, handoffs = Shard.run shard (Unit.operations unit) in
-  List.iter (fun ({ waiter; element } : _ Shard.handoff) -> waiter element) handoffs;
-  Ready (Unit.decode unit outcomes)
+let single_core ?recorder () =
+  let alone what = invalid_arg ("Engine.single_core: a single core never " ^ what) in
+  let mailbox = { Cores.core = Cores.Core_id.of_int 0; cores = 1; send = (fun _ _ -> alone "sends to a peer") } in
+  on_core ~mailbox ~physical_clock:(fun () -> alone "takes a sort key") ~bucket_bits:0 ?recorder ()
 
-let pop_front_or_wait shard ~wake key =
-  match Shard.pop_front shard key with
-  | Error wrong_type -> Ready (Error wrong_type)
-  | Ok (Some _ as value) -> Ready (Ok value)
-  | Ok None ->
-      let state = ref Handle.Waiting in
-      let finish value =
-        state := Handle.Ready (Ok value);
-        wake ()
-      in
-      let waiter = Shard.wait shard key (fun element -> finish (Some element)) in
-      let cancel () = if Option.is_some (Shard.cancel shard waiter) then finish None in
-      let abandon () =
-        ignore (Shard.cancel shard waiter : (string -> unit) option);
-        state := Handle.Consumed
-      in
-      Pending { state; cancel; abandon }
+let submitted site decode : Site.submitted -> _ submitted = function
+  | Ready outcomes -> Ready (decode outcomes)
+  | Pending unit -> Pending { site; unit; decode }
 
-let is_quiescent shard = not (Shard.has_waiters shard)
+let submit engine ~wake unit = submitted engine (Unit.decode unit) (Site.submit engine ~keys:(Unit.keys unit) (Unit.operations unit) ~wake)
+
+let pop_front_or_wait engine ~wake key =
+  let popped : Operation.outcome list -> _ = function
+    | [ Popped element ] -> element
+    | _ -> invalid_arg "Engine.pop_front_or_wait: a blocking pop has exactly one outcome"
+  in
+  submitted engine popped (Site.pop_front_or_wait engine key ~wake)
+
+let receive = Site.receive
+let sweep = Site.sweep
+let needs_sweep = Site.needs_sweep
+let is_quiescent = Site.is_quiescent
+let check_invariants = Site.check_invariants
+let shard_of = Routing.shard_of
