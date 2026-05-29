@@ -1,0 +1,4 @@
+(library
+ (name meepo_simulated)
+ (public_name meepo.simulated)
+ (libraries meepo.core))
