@@ -35,7 +35,7 @@ let submitted site decode : Site.submitted -> _ submitted = function
   | Ready outcomes -> Ready (decode outcomes)
   | Pending unit -> Pending { site; unit; decode }
 
-let submit engine ~wake unit = submitted engine (Unit.decode unit) (Site.submit engine ~keys:(Unit.keys unit) (Unit.operations unit) ~wake)
+let submit engine ~wake unit = submitted engine (Unit.decode unit) (Site.submit engine (Unit.operations unit) ~wake)
 
 let pop_front_or_wait engine ~wake key =
   let popped : Operation.outcome list -> _ = function

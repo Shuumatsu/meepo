@@ -63,13 +63,13 @@ let enter site step =
 let on_this_shard site shard = Core_id.equal shard site.mailbox.core
 let shard_of site key = Routing.shard_of key ~cores:site.mailbox.cores
 
-let admits_locally site keys operations =
-  List.for_all (fun key -> on_this_shard site (shard_of site key)) keys
+let admits_locally site operations =
+  List.for_all (fun operation -> on_this_shard site (shard_of site (Operation.key operation))) operations
   && Participant.admits (participant site) operations
 
-let submit site ~keys operations ~wake =
+let submit site operations ~wake =
   enter site (fun () ->
-      if admits_locally site keys operations then
+      if admits_locally site operations then
         let outcomes, reports = Participant.run_locally (participant site) site.observer operations in
         (Ready outcomes, reporting reports)
       else
