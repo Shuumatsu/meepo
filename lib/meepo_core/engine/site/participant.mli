@@ -1,9 +1,7 @@
 type t
 type reports = (Unit_address.t * Message.report) list
 
-type registrant
-
-val on_shard : Unit_address.t Shard.t -> registrant Vll.t -> t
+val create : bucket_bits:int -> t
 val admits : t -> Operation.t list -> bool
 val admits_pop : t -> string -> bool
 val run_locally : t -> Observer.t -> Operation.t list -> Operation.outcome list * reports

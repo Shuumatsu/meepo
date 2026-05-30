@@ -6,8 +6,7 @@ type t = {
   clock : Clock.t;
   observer : Observer.t;
   coordinator : Coordinator.t;
-  shard : Unit_address.t Shard.t;
-  vll : Participant.registrant Vll.t;
+  participant : Participant.t;
   sweep_needed : unit -> unit;
 }
 
@@ -20,12 +19,9 @@ let create ~(mailbox : Message.t Cores.mailbox) ~physical_clock ~bucket_bits ~re
     clock = Clock.create ~here:mailbox.core ~cores:mailbox.cores ~physical:physical_clock;
     observer = Observer.create ~here:mailbox.core recorder;
     coordinator = Coordinator.create ~here:mailbox.core ~cores:mailbox.cores;
-    shard = Shard.create ();
-    vll = Vll.create ~bucket_bits;
+    participant = Participant.create ~bucket_bits;
     sweep_needed;
   }
-
-let participant site = Participant.on_shard site.shard site.vll
 
 let silent = { messages = []; wakes = [] }
 
@@ -39,7 +35,7 @@ let following unit (effects : Coordinator.effects) =
 
 let handle site ~from (message : Message.t) =
   match message with
-  | Request { unit; request } -> reporting (Participant.serve (participant site) site.clock site.observer unit request)
+  | Request { unit; request } -> reporting (Participant.serve site.participant site.clock site.observer unit request)
   | Report { unit; report } -> following unit (Coordinator.accept site.coordinator site.clock ~from unit report)
 
 let enter site step =
@@ -55,7 +51,7 @@ let enter site step =
   in
   let result, outputs = step () in
   let wakes = settle [] outputs in
-  let sweep_due = Participant.needs_sweep (participant site) in
+  let sweep_due = Participant.needs_sweep site.participant in
   List.iter (fun wake -> wake ()) wakes;
   if sweep_due then site.sweep_needed ();
   result
@@ -65,12 +61,12 @@ let shard_of site key = Routing.shard_of key ~cores:site.mailbox.cores
 
 let admits_locally site operations =
   List.for_all (fun operation -> on_this_shard site (shard_of site (Operation.key operation))) operations
-  && Participant.admits (participant site) operations
+  && Participant.admits site.participant operations
 
 let submit site operations ~wake =
   enter site (fun () ->
       if admits_locally site operations then
-        let outcomes, reports = Participant.run_locally (participant site) site.observer operations in
+        let outcomes, reports = Participant.run_locally site.participant site.observer operations in
         (Ready outcomes, reporting reports)
       else
         let unit, effects = Coordinator.insert_unit site.coordinator site.clock site.observer operations ~wake in
@@ -79,12 +75,12 @@ let submit site operations ~wake =
 let pop_front_or_wait site key ~wake =
   enter site (fun () ->
       let shard = shard_of site key in
-      if on_this_shard site shard && Participant.admits_pop (participant site) key then
-        match Participant.pop_locally (participant site) site.observer key with
+      if on_this_shard site shard && Participant.admits_pop site.participant key then
+        match Participant.pop_locally site.participant site.observer key with
         | Some popped -> (Ready [ Popped (Result.map Option.some popped) ], silent)
         | None ->
             let unit = Coordinator.insert_pop_front_or_wait site.coordinator site.observer ~shard ~wake in
-            (Pending unit, reporting (Participant.wait (participant site) site.observer unit key))
+            (Pending unit, reporting (Participant.wait site.participant site.observer unit key))
       else
         let unit, effects = Coordinator.request_pop_front_or_wait site.coordinator site.observer ~shard key ~wake in
         (Pending unit, following unit effects))
@@ -95,7 +91,7 @@ let is_waiter site unit = Coordinator.is_waiter site.coordinator unit
 let cancel_wait site unit = enter site (fun () -> ((), following unit (Coordinator.cancel_wait site.coordinator unit)))
 let abandon site unit = enter site (fun () -> ((), following unit (Coordinator.abandon site.coordinator unit)))
 let receive site ~from message = enter site (fun () -> ((), handle site ~from message))
-let sweep site = enter site (fun () -> ((), reporting (Participant.sweep (participant site) site.observer)))
-let needs_sweep site = Participant.needs_sweep (participant site)
-let is_quiescent site = Coordinator.is_empty site.coordinator && Participant.is_quiescent (participant site)
-let check_invariants site = Participant.check_invariants (participant site)
+let sweep site = enter site (fun () -> ((), reporting (Participant.sweep site.participant site.observer)))
+let needs_sweep site = Participant.needs_sweep site.participant
+let is_quiescent site = Coordinator.is_empty site.coordinator && Participant.is_quiescent site.participant
+let check_invariants site = Participant.check_invariants site.participant

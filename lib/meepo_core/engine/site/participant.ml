@@ -6,7 +6,7 @@ type reports = (Unit_address.t * Message.report) list
 let bucket_seed = 0x766c6c5f
 let sweep_budget = 128
 let unexpected what = invalid_arg ("Participant: " ^ what)
-let on_shard shard vll = { shard; vll }
+let create ~bucket_bits = { shard = Shard.create (); vll = Vll.create ~bucket_bits }
 let bucket_hash key = Hashtbl.seeded_hash bucket_seed key
 
 let accessing operation =
