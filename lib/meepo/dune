@@ -1,0 +1,6 @@
+(include_subdirs qualified)
+
+(library
+ (name meepo)
+ (public_name meepo)
+ (libraries meepo.core eio eio.unix unix cstruct mtime))
