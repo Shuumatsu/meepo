@@ -4,7 +4,7 @@ version: "0.1.0"
 synopsis:
   "A per-core, shared-nothing key-value server speaking the Redis protocol"
 depends: [
-  "dune" {>= "3.20"}
+  "dune" {>= "3.24"}
   "ocaml" {>= "5.4"}
   "cmdliner"
   "cstruct"
