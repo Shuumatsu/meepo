@@ -1,0 +1,5 @@
+(library
+ (name meepo_serving)
+ (public_name meepo.serving)
+ (libraries meepo.runtime meepo.protocol)
+ (modules))

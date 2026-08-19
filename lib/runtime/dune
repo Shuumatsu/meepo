@@ -1,0 +1,5 @@
+(library
+ (name meepo_runtime)
+ (public_name meepo.runtime)
+ (libraries meepo.engine)
+ (modules))

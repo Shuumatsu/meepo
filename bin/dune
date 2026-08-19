@@ -1,0 +1,4 @@
+(executable
+ (public_name meepo)
+ (name main)
+ (libraries meepo.serving))

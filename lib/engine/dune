@@ -1,0 +1,5 @@
+(library
+ (name meepo_engine)
+ (public_name meepo.engine)
+ (libraries meepo.storage)
+ (modules))

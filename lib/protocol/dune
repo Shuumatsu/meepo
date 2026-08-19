@@ -1,0 +1,4 @@
+(library
+ (name meepo_protocol)
+ (public_name meepo.protocol)
+ (modules))
