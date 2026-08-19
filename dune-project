@@ -1,6 +1,7 @@
 (lang dune 3.24)
 
 (name meepo)
+(implicit_transitive_deps false)
 
 (generate_opam_files true)
 
@@ -19,7 +20,9 @@
  (name meepo)
  (synopsis "A short synopsis")
  (description "A longer description")
- (depends ocaml)
+ (depends
+  (ocaml
+   (>= 5.0)))
  (tags
   ("add topics" "to describe" your project)))
 

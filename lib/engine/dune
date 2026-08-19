@@ -2,4 +2,4 @@
  (name meepo_engine)
  (public_name meepo.engine)
  (libraries meepo.storage)
- (modules))
+ (private_modules value expiry_index keyspace wait_registry local_executor))

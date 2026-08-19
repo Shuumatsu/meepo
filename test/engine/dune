@@ -1,0 +1,8 @@
+(tests
+ (names
+  test_router
+  test_access_plan
+  test_requests
+  test_blocking
+  test_ownership)
+ (libraries meepo.engine))
