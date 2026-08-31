@@ -6,31 +6,32 @@ let[@inline] source_ticks () = Timestamp.(get_current () |> to_int64) |> Int64.t
 let layout = Layout.default
 let source_shift = Layout.usable_bits - Layout.logical_timing_bits layout - Layout.sequence_bits layout
 let unit_of ticks = ticks lsr source_shift
-let cores = 8
-let per_core = 150_000
+let slot_of id = Id.to_int id land (Layout.slot_capacity layout - 1)
+let slots = 8
+let per_slot = 150_000
 
 type sample = { before : int; id : Id.t; after : int }
 
-let allocate_on core_id () =
-  let allocator = match Meepo_id.create ~layout ~core_id with Ok allocator -> allocator | Error _ -> assert false in
-  Array.init per_core (fun _ ->
+let allocate_on slot () =
+  let allocator = match Meepo_id.create ~layout ~slot with Ok allocator -> allocator | Error _ -> assert false in
+  Array.init per_slot (fun _ ->
       let before = unit_of (source_ticks ()) in
       let id = Meepo_id.allocate allocator in
       { before; id; after = unit_of (source_ticks ()) })
 
 let () =
-  let per_core_samples = List.init cores (fun core_id -> Domain.spawn (allocate_on core_id)) |> List.map Domain.join in
+  let per_slot_samples = List.init slots (fun slot -> Domain.spawn (allocate_on slot)) |> List.map Domain.join in
 
   List.iteri
-    (fun core_id samples ->
+    (fun slot samples ->
       Array.iteri
         (fun index sample ->
-          assert (Id.core_id ~layout sample.id = core_id);
+          assert (slot_of sample.id = slot);
           if index > 0 then assert (Id.compare samples.(index - 1).id sample.id < 0))
         samples)
-    per_core_samples;
+    per_slot_samples;
 
-  let all = Array.concat per_core_samples in
+  let all = Array.concat per_slot_samples in
   let seen = Hashtbl.create (Array.length all * 2) in
   Array.iter
     (fun sample ->
@@ -38,11 +39,10 @@ let () =
       assert (not (Hashtbl.mem seen key));
       Hashtbl.add seen key ())
     all;
-  assert (Hashtbl.length seen = cores * per_core);
+  assert (Hashtbl.length seen = slots * per_slot);
 
-  (* The premise comes from the source, not from the identifiers. Requiring two whole units between one allocation completing
-     and the next starting makes the premise hold in the allocator's own frame too, whatever offset its baseline adds. Closer
-     allocations may share a unit, where sequence and core decide the order instead, so they are not compared. *)
+  (* The premise comes from the source, not from the identifiers. Two whole units of gap makes it hold in the allocator's frame
+     too, whatever offset its baseline adds. Closer allocations may share a unit, so they are not compared. *)
   let by_completion = Array.copy all in
   Array.sort (fun left right -> Int.compare left.after right.after) by_completion;
   let compared = ref 0 in
@@ -58,4 +58,4 @@ let () =
       end
     done
   done;
-  assert (!compared > cores * per_core)
+  assert (!compared > slots * per_slot)

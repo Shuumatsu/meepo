@@ -5,52 +5,43 @@ module Id = struct
   let equal = Int.equal
   let hash = Hashtbl.hash
   let to_int identifier = identifier
-  let core_id ~layout identifier = identifier land (Layout.core_capacity layout - 1)
-  let sequence ~layout identifier = (identifier lsr Layout.core_bits layout) land (Layout.sequence_capacity layout - 1)
-  let logical_timing ~layout identifier = identifier lsr (Layout.core_bits layout + Layout.sequence_bits layout)
 end
 
 type t = {
   mutable logical_timing : int;
   mutable sequence : int;
-  core_id : int;
+  slot : int;
   timed : bool;
   sequence_bits : int;
   sequence_mask : int;
-  core_bits : int;
+  slot_bits : int;
 }
 
-type error = Core_id_out_of_range of { core_id : int; capacity : int }
+type error = Slot_out_of_range of { slot : int; capacity : int }
 
-(* Logical timing and the sequence hold every bit of an identifier above its core id, so together they hold the top bits of the
-   source and cannot overflow before the source itself does. That also makes the core field width the shift taking the source to
-   a logical timing unit. *)
-let create ~layout ~core_id =
-  let capacity = Layout.core_capacity layout in
-  if core_id < 0 || core_id >= capacity then Error (Core_id_out_of_range { core_id; capacity })
+let create ~layout ~slot =
+  let capacity = Layout.slot_capacity layout in
+  if slot < 0 || slot >= capacity then Error (Slot_out_of_range { slot; capacity })
   else
     Ok
       {
         logical_timing = 0;
         sequence = 0;
-        core_id;
+        slot;
         timed = Layout.logical_timing_bits layout > 0;
         sequence_bits = Layout.sequence_bits layout;
         sequence_mask = Layout.sequence_capacity layout - 1;
-        core_bits = Layout.core_bits layout;
+        slot_bits = Layout.slot_bits layout;
       }
 
-let core_id allocator = allocator.core_id
+let slot allocator = allocator.slot
 
-(* Logical timing and the sequence hold every bit of an identifier above its core id, so together they hold the top bits of the
-   source and cannot overflow before the source itself does. That is also why the core field width is the shift taking the source
-   to a logical timing unit.
-
-   Without a logical timing field there is nothing for the source to fill, so it is not read and logical timing stays zero, which
-   leaves the packing below returning the sequence unchanged. *)
+(* Shifting the source by the slot field width is what leaves logical timing and the sequence holding its top bits, so they
+   cannot overflow before the source does. Without a logical timing field the source has nothing to fill, and the packing then
+   returns the sequence unchanged. *)
 let allocate allocator =
   if allocator.timed then begin
-    let source = Source.now () lsr allocator.core_bits in
+    let source = Source.now () lsr allocator.slot_bits in
     if source > allocator.logical_timing then begin
       allocator.logical_timing <- source;
       allocator.sequence <- 0
@@ -62,5 +53,4 @@ let allocate allocator =
     end
   end
   else allocator.sequence <- allocator.sequence + 1;
-  (((allocator.logical_timing lsl allocator.sequence_bits) lor allocator.sequence) lsl allocator.core_bits)
-  lor allocator.core_id
+  (((allocator.logical_timing lsl allocator.sequence_bits) lor allocator.sequence) lsl allocator.slot_bits) lor allocator.slot
