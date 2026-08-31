@@ -12,8 +12,8 @@ let id shard = shard.id
 
 let routing_rejection shard request =
   Local_request.accesses request
-  |> List.find_map (fun (access : Access_plan.access) ->
-      let owner = Router.route shard.router access.Access_plan.key in
+  |> List.find_map (fun (access : Access.t) ->
+      let owner = Router.route shard.router access.key in
       if Shard_id.equal owner shard.id then None else Some (Key_owned_by_other_shard { key = access.key; owner }))
 
 let execute shard request =

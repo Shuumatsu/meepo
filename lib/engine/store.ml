@@ -1,4 +1,6 @@
 module List_value = Meepo_storage.List_value
+module Value = Meepo_storage.Value
+module Value_kind = Meepo_storage.Value_kind
 
 type t = { items : (string, Value.t) Hashtbl.t }
 
@@ -8,19 +10,17 @@ let install store key value = Hashtbl.replace store.items key value
 let remove store key = Hashtbl.remove store.items key
 let unchanged outcome = (outcome, None)
 let changed key outcome = (outcome, Some key)
-let wrong_type key expected actual = Error.Wrong_type { key; expected; actual }
 
-let string_contents store key =
+let contents ~expected ~extract store key =
   match Hashtbl.find_opt store.items key with
   | None -> Ok None
-  | Some (Value.String contents) -> Ok (Some contents)
-  | Some (Value.List _) -> Error (wrong_type key Value_kind.String Value_kind.List)
+  | Some value -> (
+      match extract value with
+      | Some contents -> Ok (Some contents)
+      | None -> Error (Error.Wrong_type { key; expected; actual = Value.kind value }))
 
-let list_contents store key =
-  match Hashtbl.find_opt store.items key with
-  | None -> Ok None
-  | Some (Value.List value) -> Ok (Some value)
-  | Some (Value.String _) -> Error (wrong_type key Value_kind.List Value_kind.String)
+let string_contents = contents ~expected:Value_kind.String ~extract:(function Value.String text -> Some text | List _ -> None)
+let list_contents = contents ~expected:Value_kind.List ~extract:(function Value.List value -> Some value | String _ -> None)
 
 let execute_key : type result. t -> result Key_request.t -> (result, Error.t) Stdlib.result * string option =
  fun store request ->

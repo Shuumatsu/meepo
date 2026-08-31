@@ -2,8 +2,7 @@
  (names
   test_router
   test_identifiers
-  test_access_plan
   test_requests
   test_blocking
   test_ownership)
- (libraries meepo.engine))
+ (libraries meepo.engine meepo.storage))

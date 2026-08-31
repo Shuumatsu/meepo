@@ -1,1 +1,1 @@
-type t = Wrong_type of { key : string; expected : Value_kind.t; actual : Value_kind.t }
+type t = Wrong_type of { key : string; expected : Meepo_storage.Value_kind.t; actual : Meepo_storage.Value_kind.t }

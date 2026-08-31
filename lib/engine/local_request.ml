@@ -4,7 +4,7 @@ type _ t =
   | List : 'a List_request.t -> 'a t
   | Blocking : 'a Blocking_request.t -> 'a t
 
-let accesses : type result. result t -> Access_plan.access list =
+let accesses : type result. result t -> Access.t list =
  fun request ->
   match request with
   | Key request -> Key_request.accesses request

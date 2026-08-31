@@ -4,4 +4,4 @@ type _ t =
   | List : 'a List_request.t -> 'a t
   | Blocking : 'a Blocking_request.t -> 'a t
 
-val accesses : 'a t -> Access_plan.access list
+val accesses : 'a t -> Access.t list

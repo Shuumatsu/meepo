@@ -3,4 +3,4 @@ type _ t =
   | Rearm : Operation_id.t -> Blocking.rearm t
   | Unregister : Operation_id.t -> bool t
 
-val accesses : 'a t -> Access_plan.access list
+val accesses : 'a t -> Access.t list

@@ -5,7 +5,7 @@ module Local_request = Meepo_engine.Local_request
 module Router = Meepo_engine.Router
 module Shard = Meepo_engine.Shard
 module String_request = Meepo_engine.String_request
-module Value_kind = Meepo_engine.Value_kind
+module Value_kind = Meepo_storage.Value_kind
 
 let ok = function Ok value -> value | Error _ -> failwith "expected Ok"
 
