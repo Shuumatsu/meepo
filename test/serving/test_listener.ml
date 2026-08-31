@@ -1,14 +1,14 @@
-module Client = Meepo_serving.Client
+module Connection = Meepo_serving.Connection
 module Config = Meepo_serving.Config
 module Handler = Meepo_serving.Handler
 module Sink = Meepo_serving.Sink
 
 let handler =
   {
-    Handler.connect = (fun client -> client);
+    Handler.create_session = (fun connection -> connection);
     handle =
-      (fun client frame ->
-        ignore (Sink.write (Client.sink client) (fun out -> Sink.Bytes_out.string out (frame ^ "!\n"))));
+      (fun connection frame ->
+        ignore (Sink.write (Connection.sink connection) (fun out -> Sink.Bytes_out.string out (frame ^ "!\n"))));
     decode_error = (fun _ _ -> ());
     disconnect = (fun _ _ -> ());
   }

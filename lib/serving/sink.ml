@@ -7,13 +7,7 @@ module Bytes_out = struct
   let string writer text = Eio.Buf_write.string writer text
 end
 
-type t = {
-  writer : Eio.Buf_write.t;
-  limit : int;
-  on_overflow : unit -> unit;
-  mutable filling : bool;
-  mutable closed : bool;
-}
+type t = { writer : Eio.Buf_write.t; limit : int; on_overflow : unit -> unit; mutable filling : bool; mutable closed : bool }
 
 let pending_bytes sink = Eio.Buf_write.pending_bytes sink.writer
 
@@ -31,6 +25,4 @@ let write sink fill =
     else Ok ()
   end
 
-module Internal = struct
-  let create ~writer ~limit ~on_overflow = { writer; limit; on_overflow; filling = false; closed = false }
-end
+let create ~writer ~limit ~on_overflow = { writer; limit; on_overflow; filling = false; closed = false }

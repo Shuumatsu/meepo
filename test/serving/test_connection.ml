@@ -1,30 +1,28 @@
-module Client = Meepo_serving.Client
-module Client_id = Meepo_serving.Client_id
+module Connection = Meepo_serving.Connection
 module Config = Meepo_serving.Config
 module Disconnect = Meepo_serving.Disconnect
 module Handler = Meepo_serving.Handler
 module Sink = Meepo_serving.Sink
 
 let peer = `Tcp (Eio.Net.Ipaddr.V4.loopback, 6379)
-let config = { Config.default with read_chunk_bytes = 64; output_initial_bytes = 64; output_limit_bytes = 32 }
-
-let send client text = Sink.write (Client.sink client) (fun out -> Sink.Bytes_out.string out text)
+let config = { Config.default with read_chunk_bytes = 64; initial_output_buffer_bytes = 64; max_pending_output_bytes = 32 }
+let send connection text = Sink.write (Connection.sink connection) (fun out -> Sink.Bytes_out.string out text)
 
 type observed = { mutable frames : string list; mutable reason : Disconnect.t option; mutable errors : int }
 
-let handler ?(on_frame = fun client frame -> ignore (send client (frame ^ "!"))) () =
+let handler ?(on_frame = fun connection frame -> ignore (send connection (frame ^ "!"))) () =
   let observed = { frames = []; reason = None; errors = 0 } in
   let handler =
     {
-      Handler.connect = (fun client -> client);
+      Handler.create_session = (fun connection -> connection);
       handle =
-        (fun client frame ->
+        (fun connection frame ->
           observed.frames <- frame :: observed.frames;
-          on_frame client frame);
+          on_frame connection frame);
       decode_error =
-        (fun client _ ->
+        (fun connection _ ->
           observed.errors <- observed.errors + 1;
-          ignore (send client "-ERR protocol\n"));
+          ignore (send connection "-ERR protocol\n"));
       disconnect = (fun _ reason -> observed.reason <- Some reason);
     }
   in
@@ -33,8 +31,7 @@ let handler ?(on_frame = fun client frame -> ignore (send client (frame ^ "!")))
 let run ?stop ~handler actions =
   let flow = Recording_flow.create actions in
   let reason =
-    Meepo_serving.handle ~config ~id:(Client_id.Internal.fresh ()) ~peer ?stop ~decoder:Line_frames.decoder ~handler
-      (Recording_flow.flow flow)
+    Meepo_serving.serve_connection ~config ~peer ?stop ~decoder:Line_frames.decoder ~handler (Recording_flow.flow flow)
   in
   (reason, flow)
 
@@ -71,19 +68,19 @@ let test_decode_error () =
   assert (Recording_flow.written flow = "-ERR protocol\n")
 
 (* Closing from inside the handler still delivers the reply it already wrote. *)
-let test_kill () =
+let test_close () =
   Eio_mock.Backend.run @@ fun () ->
   let handler, observed =
     handler
-      ~on_frame:(fun client frame ->
-        ignore (send client (frame ^ "!"));
-        Client.close client)
+      ~on_frame:(fun connection frame ->
+        ignore (send connection (frame ^ "!"));
+        Connection.close connection)
       ()
   in
   let reason, flow = run ~handler [ Recording_flow.Data "bye\n"; Recording_flow.Block ] in
   assert (frames observed = [ "bye" ]);
-  assert (reason = Disconnect.Killed);
-  assert (observed.reason = Some Disconnect.Killed);
+  assert (reason = Disconnect.Close_requested);
+  assert (observed.reason = Some Disconnect.Close_requested);
   assert (Recording_flow.written flow = "bye!")
 
 let test_stop () =
@@ -91,8 +88,8 @@ let test_stop () =
   let stop, request_stop = Eio.Promise.create () in
   let handler, observed =
     handler
-      ~on_frame:(fun client frame ->
-        ignore (send client (frame ^ "!"));
+      ~on_frame:(fun connection frame ->
+        ignore (send connection (frame ^ "!"));
         if not (Eio.Promise.is_resolved stop) then Eio.Promise.resolve request_stop ())
       ()
   in
@@ -105,9 +102,7 @@ let test_stop () =
 let test_output_limit () =
   Eio_mock.Backend.run @@ fun () ->
   let rejected = ref None in
-  let handler, observed =
-    handler ~on_frame:(fun client _ -> rejected := Some (send client (String.make 40 'y'))) ()
-  in
+  let handler, observed = handler ~on_frame:(fun connection _ -> rejected := Some (send connection (String.make 40 'y'))) () in
   let reason, _ = run ~handler [ Recording_flow.Data "big\n"; Recording_flow.Block ] in
   assert (frames observed = [ "big" ]);
   assert (!rejected = Some (Error Sink.Output_limit_exceeded));
@@ -122,28 +117,25 @@ let test_suspending_fill_is_detected () =
   let caught = ref false in
   let handler, observed =
     handler
-      ~on_frame:(fun client _ ->
+      ~on_frame:(fun connection _ ->
         Eio.Fiber.both
           (fun () ->
             ignore
-              (Sink.write (Client.sink client) (fun out ->
+              (Sink.write (Connection.sink connection) (fun out ->
                    Eio.Fiber.yield ();
                    Sink.Bytes_out.string out "slow\n")))
-          (fun () -> ignore (send client "fast\n")))
+          (fun () -> ignore (send connection "fast\n")))
       ()
   in
-  (try ignore (run ~handler [ Recording_flow.Data "go\n"; Recording_flow.Block ]) with
-  | Invalid_argument _ -> caught := true);
+  (try ignore (run ~handler [ Recording_flow.Data "go\n"; Recording_flow.Block ]) with Invalid_argument _ -> caught := true);
   assert !caught;
-  match observed.reason with
-  | Some (Disconnect.Transport_error (Invalid_argument _)) -> ()
-  | _ -> assert false
+  match observed.reason with Some (Disconnect.Unhandled_exception (Invalid_argument _)) -> () | _ -> assert false
 
 let () =
   test_pipelining ();
   test_partial_frame ();
   test_decode_error ();
-  test_kill ();
+  test_close ();
   test_stop ();
   test_output_limit ();
   test_suspending_fill_is_detected ()

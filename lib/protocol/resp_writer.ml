@@ -3,7 +3,8 @@ module Make (Out : Byte_sink.S) = struct
   let is_line_break character = match character with '\r' | '\n' -> true | _ -> false
 
   let single_line text =
-    if String.exists is_line_break text then String.map (fun character -> if is_line_break character then ' ' else character) text
+    if String.exists is_line_break text then
+      String.map (fun character -> if is_line_break character then ' ' else character) text
     else text
 
   let add_header out prefix header =

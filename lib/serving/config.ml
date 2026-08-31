@@ -3,8 +3,8 @@ type t = {
   reuse_addr : bool;
   max_connections : int;
   read_chunk_bytes : int;
-  output_initial_bytes : int;
-  output_limit_bytes : int;
+  initial_output_buffer_bytes : int;
+  max_pending_output_bytes : int;
 }
 
 let default =
@@ -13,6 +13,6 @@ let default =
     reuse_addr = true;
     max_connections = 10_000;
     read_chunk_bytes = 16 * 1024;
-    output_initial_bytes = 16 * 1024;
-    output_limit_bytes = 64 * 1024 * 1024;
+    initial_output_buffer_bytes = 16 * 1024;
+    max_pending_output_bytes = 64 * 1024 * 1024;
   }

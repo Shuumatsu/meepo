@@ -1,5 +1,4 @@
 type action = Data of string | Eof | Block
-
 type t = { mutable actions : action list; mutable batches : string list }
 
 let create actions = { actions; batches = [] }
