@@ -20,7 +20,10 @@
 
     A connection's output buffer, reached only through {!Sink.write}, which has no suspension point and therefore appends each
     frame atomically. Frames may be appended from any fiber: a reply from the connection's own read fiber, or a push from
-    another connection's. *)
+    another connection's.
+
+    A server's identifier allocator, read once per connection as it is set up. Allocating has no suspension point either, so no
+    two connections are given the same identifier. *)
 
 module Sink : sig
   (** The write end of a connection.
@@ -55,10 +58,31 @@ module Connection : sig
   (** A connection, as seen by the layer that handles its frames. *)
 
   module Id : sig
+    (** Identifies a connection among those of every server in the process.
+
+        Identifiers are strictly increasing per allocator and never collide between allocators. *)
+
     type t
 
     val to_int : t -> int
     val compare : t -> t -> int
+    val equal : t -> t -> bool
+
+    module Allocator : sig
+      (** The identifiers of one server.
+
+          Every operation on an allocator runs on the domain that created it, which is the domain serving the connections it
+          identifies, so each server holds its own. *)
+
+      type t
+      type error = Slot_out_of_range of { slot : int; capacity : int }
+
+      val capacity : int
+      (** How many allocators may coexist: a [slot] is at least zero and less than this. *)
+
+      val create : slot:int -> (t, error) result
+      (** No two live allocators may be given the same [slot]; that is what keeps their identifiers apart. *)
+    end
   end
 
   type t
@@ -140,6 +164,7 @@ val run :
   sw:Eio.Switch.t ->
   net:_ Eio.Net.t ->
   config:Config.t ->
+  ids:Connection.Id.Allocator.t ->
   ?stop:'a Eio.Promise.t ->
   ?on_listening:(Eio.Net.Sockaddr.stream -> unit) ->
   on_error:(exn -> unit) ->
@@ -147,13 +172,14 @@ val run :
   handler:('session, 'frame, 'decode_error) Handler.t ->
   Eio.Net.Sockaddr.stream ->
   'a
-(** Listens on the address and serves connections until [stop] is resolved.
+(** Listens on the address and serves connections until [stop] is resolved. Each connection takes its identifier from [ids].
 
     Resolving [stop] stops accepting, asks every connection to finish, and returns once they have. [on_error] reports failures
     that ended a connection but not the server. *)
 
 val serve_connection :
   config:Config.t ->
+  ids:Connection.Id.Allocator.t ->
   peer:Eio.Net.Sockaddr.stream ->
   ?stop:'a Eio.Promise.t ->
   decoder:('decoder_state, 'frame, 'decode_error) Decoder.t ->

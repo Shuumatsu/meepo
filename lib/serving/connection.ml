@@ -1,14 +1,4 @@
-module Id = struct
-  type t = int
-
-  let to_int identifier = identifier
-  let compare = Int.compare
-  let last = ref 0
-
-  let fresh () =
-    incr last;
-    !last
-end
+module Id = Connection_id
 
 type t = { id : Id.t; peer : Eio.Net.Sockaddr.stream; sink : Sink.t; close : unit -> unit }
 
@@ -69,8 +59,8 @@ let read_loop ~config ~decoder ~handler ~session flow =
   in
   fill ()
 
-let serve ~config ~peer ?stop ~decoder ~handler (flow : _ Eio.Flow.two_way) =
-  let id = Id.fresh () in
+let serve ~config ~ids ~peer ?stop ~decoder ~handler (flow : _ Eio.Flow.two_way) =
+  let id = Id.Allocator.allocate ids in
   let stop = match stop with Some promise -> promise | None -> never_resolves () in
   Eio.Buf_write.with_flow ~initial_size:config.Config.initial_output_buffer_bytes flow @@ fun writer ->
   let closing, resolve_closing = Eio.Promise.create () in

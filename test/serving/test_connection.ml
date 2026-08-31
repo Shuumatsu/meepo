@@ -28,10 +28,12 @@ let handler ?(on_frame = fun connection frame -> ignore (send connection (frame 
   in
   (handler, observed)
 
-let run ?stop ~handler actions =
+let ids_exn ~slot = match Connection.Id.Allocator.create ~slot with Ok allocator -> allocator | Error _ -> assert false
+
+let run ?stop ?(ids = ids_exn ~slot:0) ~handler actions =
   let flow = Recording_flow.create actions in
   let reason =
-    Meepo_serving.serve_connection ~config ~peer ?stop ~decoder:Line_frames.decoder ~handler (Recording_flow.flow flow)
+    Meepo_serving.serve_connection ~config ~ids ~peer ?stop ~decoder:Line_frames.decoder ~handler (Recording_flow.flow flow)
   in
   (reason, flow)
 
@@ -110,6 +112,44 @@ let test_output_limit () =
   (* The sink stays closed afterwards. *)
   assert (observed.reason = Some Disconnect.Output_limit_exceeded)
 
+(* A connection is identified by what its server's allocator hands out, so identifiers follow arrival within one server and
+   servers never hand out the same one. *)
+let test_connection_ids () =
+  Eio_mock.Backend.run @@ fun () ->
+  let seen = ref [] in
+  let handler =
+    {
+      Handler.create_session =
+        (fun connection ->
+          seen := Connection.id connection :: !seen;
+          connection);
+      handle = (fun _ _ -> ());
+      decode_error = (fun _ _ -> ());
+      disconnect = (fun _ _ -> ());
+    }
+  in
+  let ids = ids_exn ~slot:0 in
+  ignore (run ~ids ~handler [ Recording_flow.Eof ]);
+  ignore (run ~ids ~handler [ Recording_flow.Eof ]);
+  ignore (run ~ids:(ids_exn ~slot:1) ~handler [ Recording_flow.Eof ]);
+  match List.rev !seen with
+  | [ first; second; elsewhere ] ->
+      assert (Connection.Id.compare first second < 0);
+      assert ((not (Connection.Id.equal elsewhere first)) && not (Connection.Id.equal elsewhere second));
+      assert (Connection.Id.to_int first > 0)
+  | _ -> assert false
+
+let test_allocator_slots () =
+  let capacity = Connection.Id.Allocator.capacity in
+  assert (capacity = 256);
+  assert (Result.is_ok (Connection.Id.Allocator.create ~slot:(capacity - 1)));
+  List.iter
+    (fun slot ->
+      match Connection.Id.Allocator.create ~slot with
+      | Ok _ -> assert false
+      | Error (Slot_out_of_range refused) -> assert (refused.slot = slot && refused.capacity = capacity))
+    [ -1; capacity ]
+
 (* The safety net behind "the fill callback must not suspend": a suspending
    callback is caught deterministically at the interleaving write. *)
 let test_suspending_fill_is_detected () =
@@ -138,4 +178,6 @@ let () =
   test_close ();
   test_stop ();
   test_output_limit ();
+  test_connection_ids ();
+  test_allocator_slots ();
   test_suspending_fill_is_detected ()

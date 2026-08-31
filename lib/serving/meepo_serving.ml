@@ -10,11 +10,11 @@ module Sink = Sink
 let disable_nagle flow peer =
   match peer with `Tcp _ -> Eio.Net.setsockopt flow Eio.Net.Sockopt.TCP_NODELAY true | `Unix _ -> ()
 
-let run ~sw ~net ~config ?stop ?on_listening ~on_error ~decoder ~handler address =
+let run ~sw ~net ~config ~ids ?stop ?on_listening ~on_error ~decoder ~handler address =
   let socket = Eio.Net.listen ~reuse_addr:config.Config.reuse_addr ~backlog:config.Config.backlog ~sw net address in
   Option.iter (fun report -> report (Eio.Net.listening_addr socket)) on_listening;
   Eio.Net.run_server ?stop ~max_connections:config.Config.max_connections ~on_error socket (fun flow peer ->
       disable_nagle flow peer;
-      ignore (Connection.serve ~config ~peer ?stop ~decoder ~handler flow : Disconnect.t))
+      ignore (Connection.serve ~config ~ids ~peer ?stop ~decoder ~handler flow : Disconnect.t))
 
 let serve_connection = Connection.serve

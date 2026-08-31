@@ -1,5 +1,5 @@
 (library
  (name meepo_serving)
  (public_name meepo.serving)
- (libraries eio cstruct)
- (private_modules config connection sink))
+ (libraries eio cstruct meepo.id_allocator)
+ (private_modules config connection connection_id sink))

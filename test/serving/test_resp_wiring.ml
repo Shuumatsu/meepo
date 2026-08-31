@@ -31,10 +31,11 @@ let handler =
   }
 
 let peer = `Tcp (Eio.Net.Ipaddr.V4.loopback, 6379)
+let ids = match Connection.Id.Allocator.create ~slot:0 with Ok allocator -> allocator | Error _ -> assert false
 
 let () =
   Eio_mock.Backend.run @@ fun () ->
   let flow = Recording_flow.create [ Recording_flow.Data "*1\r\n$4\r\nPING\r\n*1\r\n$4\r\nPING\r\n"; Recording_flow.Eof ] in
-  let reason = Meepo_serving.serve_connection ~config:Config.default ~peer ~decoder ~handler (Recording_flow.flow flow) in
+  let reason = Meepo_serving.serve_connection ~config:Config.default ~ids ~peer ~decoder ~handler (Recording_flow.flow flow) in
   assert (reason = Disconnect.Peer_closed);
   assert (Recording_flow.batches flow = [ "+PONG\r\n+PONG\r\n" ])
