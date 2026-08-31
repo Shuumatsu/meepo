@@ -24,5 +24,5 @@ type error =
   | Negative_timeout
   | Unsupported_protocol of int
 
-val parse : Resp.t -> (t, error) result
+val parse : Frame.t -> (t, error) result
 val error_message : error -> string

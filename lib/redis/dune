@@ -1,0 +1,5 @@
+(library
+ (name meepo_redis)
+ (public_name meepo.redis)
+ (libraries cstruct meepo.byte_sink)
+ (private_modules integer decimal))

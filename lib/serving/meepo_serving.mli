@@ -34,15 +34,8 @@ module Sink : sig
   type t
   type error = Output_limit_exceeded | Closed
 
-  (** Byte output as seen by an encoder.
-
-      Only plain buffer appends are exposed, so an encoder written against this signature has no way to suspend. *)
-  module Bytes_out : sig
-    type t
-
-    val char : t -> char -> unit
-    val string : t -> string -> unit
-  end
+  module Bytes_out : Meepo_byte_sink.S
+  (** The buffer an encoder appends to. *)
 
   val write : t -> (Bytes_out.t -> unit) -> (unit, error) result
   (** [write t fill] appends the one complete frame written by [fill].

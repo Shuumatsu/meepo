@@ -1,5 +1,0 @@
-(library
- (name meepo_protocol)
- (public_name meepo.protocol)
- (libraries cstruct)
- (private_modules integer decimal))

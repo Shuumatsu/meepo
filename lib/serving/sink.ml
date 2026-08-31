@@ -1,10 +1,10 @@
 type error = Output_limit_exceeded | Closed
 
-module Bytes_out = struct
+module Bytes_out : Meepo_byte_sink.S with type t = Eio.Buf_write.t = struct
   type t = Eio.Buf_write.t
 
-  let char = Eio.Buf_write.char
-  let string writer text = Eio.Buf_write.string writer text
+  let add_char = Eio.Buf_write.char
+  let add_string writer text = Eio.Buf_write.string writer text
 end
 
 type t = { writer : Eio.Buf_write.t; limit : int; on_overflow : unit -> unit; mutable filling : bool; mutable closed : bool }

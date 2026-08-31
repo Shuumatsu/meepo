@@ -1,0 +1,3 @@
+(library
+ (name meepo_byte_sink)
+ (public_name meepo.byte_sink))

@@ -8,7 +8,7 @@ let handler =
     Handler.create_session = (fun connection -> connection);
     handle =
       (fun connection frame ->
-        ignore (Sink.write (Connection.sink connection) (fun out -> Sink.Bytes_out.string out (frame ^ "!\n"))));
+        ignore (Sink.write (Connection.sink connection) (fun out -> Sink.Bytes_out.add_string out (frame ^ "!\n"))));
     decode_error = (fun _ _ -> ());
     disconnect = (fun _ _ -> ());
   }

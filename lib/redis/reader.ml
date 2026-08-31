@@ -43,7 +43,7 @@ let feed_cstruct reader chunk =
   let length = Cstruct.length chunk in
   append reader length (fun buffer position -> Cstruct.blit_to_bytes chunk 0 buffer position length)
 
-type step = Complete of Resp.t * int | Incomplete | Invalid of error
+type step = Complete of Frame.t * int | Incomplete | Invalid of error
 
 let find_terminator reader ~pos =
   let rec search index =
@@ -76,26 +76,26 @@ let parse_number reader ~pos =
   with_line reader ~pos ~continue:(fun ~stop ->
       match Integer.of_string (line reader ~pos ~stop) with
       | None -> Invalid Invalid_integer
-      | Some number -> Complete (Resp.Integer number, stop + 2))
+      | Some number -> Complete (Frame.Integer number, stop + 2))
 
 let parse_null reader ~pos =
   with_line reader ~pos ~continue:(fun ~stop ->
-      if stop = pos then Complete (Resp.Null, stop + 2) else Invalid Missing_terminator)
+      if stop = pos then Complete (Frame.Null, stop + 2) else Invalid Missing_terminator)
 
 let parse_bulk reader ~pos =
   with_count reader ~pos ~limit:reader.max_bulk_length ~continue:(fun ~pos ~count ->
       if pos + count + 2 > reader.stop then Incomplete
       else if Bytes.get reader.buffer (pos + count) <> '\r' || Bytes.get reader.buffer (pos + count + 1) <> '\n' then
         Invalid Missing_terminator
-      else Complete (Resp.Bulk_string (Bytes.sub_string reader.buffer pos count), pos + count + 2))
+      else Complete (Frame.Bulk_string (Bytes.sub_string reader.buffer pos count), pos + count + 2))
 
 let rec parse reader ~pos ~depth =
   if depth > maximum_depth then Invalid Too_large
   else if pos >= reader.stop then Incomplete
   else
     match Bytes.get reader.buffer pos with
-    | '+' -> parse_text reader ~pos:(pos + 1) ~wrap:(fun text -> Resp.Simple_string text)
-    | '-' -> parse_text reader ~pos:(pos + 1) ~wrap:(fun text -> Resp.Simple_error text)
+    | '+' -> parse_text reader ~pos:(pos + 1) ~wrap:(fun text -> Frame.Simple_string text)
+    | '-' -> parse_text reader ~pos:(pos + 1) ~wrap:(fun text -> Frame.Simple_error text)
     | ':' -> parse_number reader ~pos:(pos + 1)
     | '_' -> parse_null reader ~pos:(pos + 1)
     | '$' -> parse_bulk reader ~pos:(pos + 1)
@@ -108,7 +108,7 @@ and parse_array reader ~pos ~depth =
       parse_elements reader ~pos ~depth ~remaining:count ~collected:[])
 
 and parse_elements reader ~pos ~depth ~remaining ~collected =
-  if remaining = 0 then Complete (Resp.Array (List.rev collected), pos)
+  if remaining = 0 then Complete (Frame.Array (List.rev collected), pos)
   else
     match parse reader ~pos ~depth:(depth + 1) with
     | Complete (element, next) ->
@@ -120,7 +120,7 @@ and parse_map reader ~pos ~depth =
       parse_entries reader ~pos ~depth ~remaining:count ~collected:[])
 
 and parse_entries reader ~pos ~depth ~remaining ~collected =
-  if remaining = 0 then Complete (Resp.Map (List.rev collected), pos)
+  if remaining = 0 then Complete (Frame.Map (List.rev collected), pos)
   else
     match parse reader ~pos ~depth:(depth + 1) with
     | Complete (key, after_key) -> (

@@ -1,3 +1,10 @@
 (tests
- (names test_connection test_resp_wiring test_listener)
- (libraries meepo.serving meepo.protocol eio eio.mock eio_main cstruct))
+ (names test_connection test_redis_wiring test_listener)
+ (libraries
+  meepo.serving
+  meepo.redis
+  meepo.byte_sink
+  eio
+  eio.mock
+  eio_main
+  cstruct))

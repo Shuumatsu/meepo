@@ -32,7 +32,7 @@ let bulk_arguments elements =
   let rec collect elements collected =
     match elements with
     | [] -> Some (List.rev collected)
-    | Resp.Bulk_string text :: rest -> collect rest (text :: collected)
+    | Frame.Bulk_string text :: rest -> collect rest (text :: collected)
     | _ -> None
   in
   collect elements []
@@ -97,7 +97,7 @@ let dispatch name arguments =
 
 let parse value =
   match value with
-  | Resp.Array elements -> (
+  | Frame.Array elements -> (
       match bulk_arguments elements with
       | Some (name :: arguments) -> dispatch (String.lowercase_ascii name) arguments
       | Some [] | None -> Error Malformed_request)

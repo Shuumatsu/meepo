@@ -2,17 +2,15 @@ module Connection = Meepo_serving.Connection
 module Config = Meepo_serving.Config
 module Disconnect = Meepo_serving.Disconnect
 module Handler = Meepo_serving.Handler
-module Resp = Meepo_protocol.Resp
-module Resp_reader = Meepo_protocol.Resp_reader
+module Frame = Meepo_redis.Frame
+module Reader = Meepo_redis.Reader
 module Sink = Meepo_serving.Sink
 
-(* RESP encoding writes straight into the connection's output buffer: no
+(* RESP3 encoding writes straight into the connection's output buffer: no
    intermediate buffer, and no way for the encoder to suspend mid-frame. *)
-module Writer = Meepo_protocol.Resp_writer.Make (Sink.Bytes_out)
+module Writer = Meepo_redis.Writer.Make (Sink.Bytes_out)
 
-let decoder =
-  { Meepo_serving.Decoder.create = (fun () -> Resp_reader.create ()); feed = Resp_reader.feed_cstruct; next = Resp_reader.next }
-
+let decoder = { Meepo_serving.Decoder.create = (fun () -> Reader.create ()); feed = Reader.feed_cstruct; next = Reader.next }
 let reply connection value = Sink.write (Connection.sink connection) (fun out -> Writer.write out value)
 
 let handler =
@@ -22,11 +20,11 @@ let handler =
       (fun connection frame ->
         let answer =
           match frame with
-          | Resp.Array (Resp.Bulk_string name :: _) when String.uppercase_ascii name = "PING" -> Resp.Simple_string "PONG"
-          | _ -> Resp.Simple_error "ERR unknown command"
+          | Frame.Array (Frame.Bulk_string name :: _) when String.uppercase_ascii name = "PING" -> Frame.Simple_string "PONG"
+          | _ -> Frame.Simple_error "ERR unknown command"
         in
         ignore (reply connection answer));
-    decode_error = (fun connection _ -> ignore (reply connection (Resp.Simple_error "ERR Protocol error")));
+    decode_error = (fun connection _ -> ignore (reply connection (Frame.Simple_error "ERR Protocol error")));
     disconnect = (fun _ _ -> ());
   }
 

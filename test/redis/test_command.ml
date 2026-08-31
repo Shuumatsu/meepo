@@ -1,9 +1,8 @@
-module Command = Meepo_protocol.Command
-module Reply = Meepo_protocol.Reply
-module Resp = Meepo_protocol.Resp
-module Resp_writer = Meepo_protocol.Resp_writer
+module Command = Meepo_redis.Command
+module Reply = Meepo_redis.Reply
+module Frame = Meepo_redis.Frame
 
-let parse words = Command.parse (Resp.Array (List.map (fun word -> Resp.Bulk_string word) words))
+let parse words = Command.parse (Frame.Array (List.map (fun word -> Frame.Bulk_string word) words))
 
 let () =
   assert (parse [ "GET"; "k" ] = Ok (Command.Get "k"));
@@ -76,8 +75,8 @@ let () =
 
   assert (parse [ "nope" ] = Error (Command.Unknown_command "nope"));
   assert (parse [] = Error Command.Malformed_request);
-  assert (Command.parse (Resp.Integer 1L) = Error Command.Malformed_request);
-  assert (Command.parse (Resp.Array [ Resp.Integer 1L ]) = Error Command.Malformed_request);
+  assert (Command.parse (Frame.Integer 1L) = Error Command.Malformed_request);
+  assert (Command.parse (Frame.Array [ Frame.Integer 1L ]) = Error Command.Malformed_request);
 
   assert (Command.error_message Command.Malformed_request = "ERR Protocol error: expected an array of bulk strings");
   assert (Command.error_message (Command.Unknown_command "nope") = "ERR unknown command 'nope'");
@@ -90,5 +89,5 @@ let () =
     Command.error_message (Command.Unknown_command (String.make 200 'x')) = "ERR unknown command '" ^ String.make 128 'x' ^ "'");
 
   assert (
-    Resp_writer.to_string (Reply.error (Command.error_message (Command.Unknown_command "a\r\n+OK")))
+    Frame_text.to_string (Reply.error (Command.error_message (Command.Unknown_command "a\r\n+OK")))
     = "-ERR unknown command 'a  +OK'\r\n")

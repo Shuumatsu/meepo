@@ -6,7 +6,7 @@ module Sink = Meepo_serving.Sink
 
 let peer = `Tcp (Eio.Net.Ipaddr.V4.loopback, 6379)
 let config = { Config.default with read_chunk_bytes = 64; initial_output_buffer_bytes = 64; max_pending_output_bytes = 32 }
-let send connection text = Sink.write (Connection.sink connection) (fun out -> Sink.Bytes_out.string out text)
+let send connection text = Sink.write (Connection.sink connection) (fun out -> Sink.Bytes_out.add_string out text)
 
 type observed = { mutable frames : string list; mutable reason : Disconnect.t option; mutable errors : int }
 
@@ -163,7 +163,7 @@ let test_suspending_fill_is_detected () =
             ignore
               (Sink.write (Connection.sink connection) (fun out ->
                    Eio.Fiber.yield ();
-                   Sink.Bytes_out.string out "slow\n")))
+                   Sink.Bytes_out.add_string out "slow\n")))
           (fun () -> ignore (send connection "fast\n")))
       ()
   in
