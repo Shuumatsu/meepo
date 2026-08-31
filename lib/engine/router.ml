@@ -2,7 +2,6 @@ type t = { shard_count : int }
 type error = Invalid_shard_count of int
 
 let create ~shard_count = if shard_count <= 0 then Error (Invalid_shard_count shard_count) else Ok { shard_count }
-let shard_count router = router.shard_count
 let shard_ids router = List.init router.shard_count (fun id -> Option.get (Shard_id.of_int id))
 
 let hash key =

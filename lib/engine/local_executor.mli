@@ -1,3 +1,3 @@
-type 'a execution = { outcome : ('a, Error.t) result; changed_keys : string list }
+type 'a execution = { outcome : ('a, Error.t) result; changed_key : string option }
 
-val execute : keyspace:Keyspace.t -> waits:Wait_registry.t -> now:Time.Instant.t -> 'a Local_request.t -> 'a execution
+val execute : store:Store.t -> waits:Wait_registry.t -> 'a Local_request.t -> 'a execution

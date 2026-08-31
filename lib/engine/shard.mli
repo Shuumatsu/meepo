@@ -6,6 +6,4 @@ type 'a response = Rejected of rejection | Executed of 'a execution
 
 val create : router:Router.t -> id:Shard_id.t -> (t, create_error) result
 val id : t -> Shard_id.t
-val execute : t -> now:Time.Instant.t -> 'a Local_request.t -> 'a response
-val next_expiry : t -> (Time.Instant.t option, rejection) result
-val expire_due : t -> now:Time.Instant.t -> limit:int -> (int, rejection) result
+val execute : t -> 'a Local_request.t -> 'a response

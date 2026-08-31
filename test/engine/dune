@@ -1,6 +1,7 @@
 (tests
  (names
   test_router
+  test_identifiers
   test_access_plan
   test_requests
   test_blocking
