@@ -1,5 +1,5 @@
-module Id = Meepo_id.Id
-module Layout = Meepo_id.Layout
+module Id = Meepo_id_allocator.Id
+module Layout = Meepo_id_allocator.Layout
 
 let layout_exn ~sequence_bits ~slot_bits =
   match Layout.create ~sequence_bits ~slot_bits with Ok layout -> layout | Error _ -> assert false
@@ -7,7 +7,9 @@ let layout_exn ~sequence_bits ~slot_bits =
 let slot_of ~layout id = Id.to_int id land (Layout.slot_capacity layout - 1)
 let sequence_of ~layout id = (Id.to_int id lsr Layout.slot_bits layout) land (Layout.sequence_capacity layout - 1)
 let logical_timing_of ~layout id = Id.to_int id lsr (Layout.slot_bits layout + Layout.sequence_bits layout)
-let allocator_exn ~layout ~slot = match Meepo_id.create ~layout ~slot with Ok allocator -> allocator | Error _ -> assert false
+
+let allocator_exn ~layout ~slot =
+  match Meepo_id_allocator.create ~layout ~slot with Ok allocator -> allocator | Error _ -> assert false
 
 (* Strictly increasing, and the packed value is exactly the triple its fields decode to. *)
 let () =
@@ -15,7 +17,7 @@ let () =
   let allocator = allocator_exn ~layout ~slot:3 in
   let previous = ref (-1) in
   for _ = 1 to 200_000 do
-    let id = Meepo_id.allocate allocator in
+    let id = Meepo_id_allocator.allocate allocator in
     assert (Id.to_int id > !previous);
     assert (slot_of ~layout id = 3);
     assert (sequence_of ~layout id < Layout.sequence_capacity layout);
@@ -25,9 +27,9 @@ let () =
 
 let () =
   let layout = layout_exn ~sequence_bits:6 ~slot_bits:2 in
-  assert (Meepo_id.create ~layout ~slot:4 = Error (Slot_out_of_range { slot = 4; capacity = 4 }));
-  assert (Meepo_id.create ~layout ~slot:(-1) = Error (Slot_out_of_range { slot = -1; capacity = 4 }));
-  assert (Meepo_id.slot (allocator_exn ~layout ~slot:3) = 3)
+  assert (Meepo_id_allocator.create ~layout ~slot:4 = Error (Slot_out_of_range { slot = 4; capacity = 4 }));
+  assert (Meepo_id_allocator.create ~layout ~slot:(-1) = Error (Slot_out_of_range { slot = -1; capacity = 4 }));
+  assert (Meepo_id_allocator.slot (allocator_exn ~layout ~slot:3) = 3)
 
 (* Allocators of one space share nothing, so their identifiers cannot collide however they interleave. *)
 let () =
@@ -37,7 +39,7 @@ let () =
   for _ = 1 to 2_000 do
     List.iter
       (fun allocator ->
-        let id = Id.to_int (Meepo_id.allocate allocator) in
+        let id = Id.to_int (Meepo_id_allocator.allocate allocator) in
         assert (not (Hashtbl.mem seen id));
         Hashtbl.add seen id ())
       [ first; second; second; first ]
@@ -49,7 +51,7 @@ let () =
   let allocator = allocator_exn ~layout ~slot:5 in
   let previous = ref (-1) in
   for _ = 1 to 20_000 do
-    let id = Meepo_id.allocate allocator in
+    let id = Meepo_id_allocator.allocate allocator in
     assert (sequence_of ~layout id = 0);
     assert (slot_of ~layout id = 5);
     assert (Id.to_int id > !previous);
@@ -60,9 +62,9 @@ let () =
 let () =
   let layout = layout_exn ~sequence_bits:0 ~slot_bits:0 in
   let allocator = allocator_exn ~layout ~slot:0 in
-  assert (Meepo_id.create ~layout ~slot:1 = Error (Slot_out_of_range { slot = 1; capacity = 1 }));
-  let first = Meepo_id.allocate allocator in
-  let second = Meepo_id.allocate allocator in
+  assert (Meepo_id_allocator.create ~layout ~slot:1 = Error (Slot_out_of_range { slot = 1; capacity = 1 }));
+  let first = Meepo_id_allocator.allocate allocator in
+  let second = Meepo_id_allocator.allocate allocator in
   assert (Id.compare first second < 0);
   assert (slot_of ~layout first = 0 && sequence_of ~layout first = 0)
 
@@ -78,7 +80,7 @@ let () =
   let per_timing = ref 0 in
   let carried = ref false in
   for _ = 1 to 30_000 do
-    let id = Meepo_id.allocate allocator in
+    let id = Meepo_id_allocator.allocate allocator in
     let key = Id.to_int id in
     assert (not (Hashtbl.mem seen key));
     Hashtbl.add seen key ();
@@ -106,8 +108,8 @@ let () =
   for step = 1 to 50_000 do
     List.iter
       (fun allocator ->
-        let id = Meepo_id.allocate allocator in
-        let slot = Meepo_id.slot allocator in
+        let id = Meepo_id_allocator.allocate allocator in
+        let slot = Meepo_id_allocator.slot allocator in
         assert (logical_timing_of ~layout id = 0);
         assert (sequence_of ~layout id = step);
         assert (slot_of ~layout id = slot);

@@ -1,4 +1,4 @@
-module Layout = Meepo_id.Layout
+module Layout = Meepo_id_allocator.Layout
 
 let () =
   assert (Layout.logical_timing_bits Layout.default = 54);

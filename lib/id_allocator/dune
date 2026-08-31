@@ -1,5 +1,5 @@
 (library
- (name meepo_id)
- (public_name meepo.id)
+ (name meepo_id_allocator)
+ (public_name meepo.id_allocator)
  (libraries runtime_events)
  (private_modules source allocator layout))

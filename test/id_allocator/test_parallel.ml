@@ -1,5 +1,5 @@
-module Id = Meepo_id.Id
-module Layout = Meepo_id.Layout
+module Id = Meepo_id_allocator.Id
+module Layout = Meepo_id_allocator.Layout
 module Timestamp = Runtime_events.Timestamp
 
 let[@inline] source_ticks () = Timestamp.(get_current () |> to_int64) |> Int64.to_int
@@ -13,10 +13,10 @@ let per_slot = 150_000
 type sample = { before : int; id : Id.t; after : int }
 
 let allocate_on slot () =
-  let allocator = match Meepo_id.create ~layout ~slot with Ok allocator -> allocator | Error _ -> assert false in
+  let allocator = match Meepo_id_allocator.create ~layout ~slot with Ok allocator -> allocator | Error _ -> assert false in
   Array.init per_slot (fun _ ->
       let before = unit_of (source_ticks ()) in
-      let id = Meepo_id.allocate allocator in
+      let id = Meepo_id_allocator.allocate allocator in
       { before; id; after = unit_of (source_ticks ()) })
 
 let () =
