@@ -1,7 +1,5 @@
 (library
  (name meepo_id)
  (public_name meepo.id)
- (foreign_stubs
-  (language c)
-  (names source_stub))
+ (libraries runtime_events)
  (private_modules source allocator layout))

@@ -15,7 +15,6 @@ type t = {
   mutable sequence : int;
   core_id : int;
   timed : bool;
-  source_shift : int;
   sequence_bits : int;
   sequence_mask : int;
   core_bits : int;
@@ -23,6 +22,9 @@ type t = {
 
 type error = Core_id_out_of_range of { core_id : int; capacity : int }
 
+(* Logical timing and the sequence hold every bit of an identifier above its core id, so together they hold the top bits of the
+   source and cannot overflow before the source itself does. That also makes the core field width the shift taking the source to
+   a logical timing unit. *)
 let create ~layout ~core_id =
   let capacity = Layout.core_capacity layout in
   if core_id < 0 || core_id >= capacity then Error (Core_id_out_of_range { core_id; capacity })
@@ -33,7 +35,6 @@ let create ~layout ~core_id =
         sequence = 0;
         core_id;
         timed = Layout.logical_timing_bits layout > 0;
-        source_shift = Layout.usable_bits - Layout.logical_timing_bits layout - Layout.sequence_bits layout;
         sequence_bits = Layout.sequence_bits layout;
         sequence_mask = Layout.sequence_capacity layout - 1;
         core_bits = Layout.core_bits layout;
@@ -41,11 +42,15 @@ let create ~layout ~core_id =
 
 let core_id allocator = allocator.core_id
 
-(* Without a logical timing field there is nothing for the source to fill, so it is not read and logical timing stays zero,
-   which leaves the packing below returning the sequence unchanged. *)
+(* Logical timing and the sequence hold every bit of an identifier above its core id, so together they hold the top bits of the
+   source and cannot overflow before the source itself does. That is also why the core field width is the shift taking the source
+   to a logical timing unit.
+
+   Without a logical timing field there is nothing for the source to fill, so it is not read and logical timing stays zero, which
+   leaves the packing below returning the sequence unchanged. *)
 let allocate allocator =
   if allocator.timed then begin
-    let source = Source.now () lsr allocator.source_shift in
+    let source = Source.now () lsr allocator.core_bits in
     if source > allocator.logical_timing then begin
       allocator.logical_timing <- source;
       allocator.sequence <- 0

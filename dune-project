@@ -22,7 +22,7 @@
  (description "A longer description")
  (depends
   (ocaml
-   (>= 5.0)))
+   (>= 5.4)))
  (tags
   ("add topics" "to describe" your project)))
 

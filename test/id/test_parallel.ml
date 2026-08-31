@@ -1,8 +1,8 @@
 module Id = Meepo_id.Id
 module Layout = Meepo_id.Layout
+module Timestamp = Runtime_events.Timestamp
 
-external source_ticks : unit -> int = "meepo_id_source_ticks" [@@noalloc]
-
+let[@inline] source_ticks () = Timestamp.(get_current () |> to_int64) |> Int64.to_int
 let layout = Layout.default
 let source_shift = Layout.usable_bits - Layout.logical_timing_bits layout - Layout.sequence_bits layout
 let unit_of ticks = ticks lsr source_shift

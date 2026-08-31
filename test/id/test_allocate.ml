@@ -1,8 +1,8 @@
 module Id = Meepo_id.Id
 module Layout = Meepo_id.Layout
 
-let layout_exn ~logical_timing_bits ~sequence_bits ~core_bits =
-  match Layout.create ~logical_timing_bits ~sequence_bits ~core_bits with Ok layout -> layout | Error _ -> assert false
+let layout_exn ~sequence_bits ~core_bits =
+  match Layout.create ~sequence_bits ~core_bits with Ok layout -> layout | Error _ -> assert false
 
 let allocator_exn ~layout ~core_id =
   match Meepo_id.create ~layout ~core_id with Ok allocator -> allocator | Error _ -> assert false
@@ -22,7 +22,7 @@ let () =
   done
 
 let () =
-  let layout = layout_exn ~logical_timing_bits:54 ~sequence_bits:6 ~core_bits:2 in
+  let layout = layout_exn ~sequence_bits:6 ~core_bits:2 in
   assert (Meepo_id.create ~layout ~core_id:4 = Error (Core_id_out_of_range { core_id = 4; capacity = 4 }));
   assert (Meepo_id.create ~layout ~core_id:(-1) = Error (Core_id_out_of_range { core_id = -1; capacity = 4 }));
   assert (Meepo_id.core_id (allocator_exn ~layout ~core_id:3) = 3)
@@ -43,7 +43,7 @@ let () =
 
 (* With no sequence field every allocation landing on one source unit advances logical timing instead. *)
 let () =
-  let layout = layout_exn ~logical_timing_bits:58 ~sequence_bits:0 ~core_bits:4 in
+  let layout = layout_exn ~sequence_bits:0 ~core_bits:4 in
   let allocator = allocator_exn ~layout ~core_id:5 in
   let previous = ref (-1) in
   for _ = 1 to 20_000 do
@@ -56,7 +56,7 @@ let () =
 
 (* A space with a single allocator needs neither the sequence nor the core field. *)
 let () =
-  let layout = layout_exn ~logical_timing_bits:62 ~sequence_bits:0 ~core_bits:0 in
+  let layout = layout_exn ~sequence_bits:0 ~core_bits:0 in
   let allocator = allocator_exn ~layout ~core_id:0 in
   assert (Meepo_id.create ~layout ~core_id:1 = Error (Core_id_out_of_range { core_id = 1; capacity = 1 }));
   let first = Meepo_id.allocate allocator in
@@ -64,10 +64,11 @@ let () =
   assert (Id.compare first second < 0);
   assert (Id.core_id ~layout first = 0 && Id.sequence ~layout first = 0)
 
-(* A sequence field of two entries cannot absorb a tight loop, so the carry path runs constantly. Identifiers must stay unique
-   and strictly increasing, logical timing must never go backwards, and the sequence must never overflow into it. *)
+(* A wide core field makes the source unit coarse enough that every allocation here lands on one of them, and a sequence field
+   of two entries cannot absorb that, so the carry path runs constantly. Identifiers must stay unique and strictly increasing,
+   logical timing must never go backwards, and the sequence must never overflow into it. *)
 let () =
-  let layout = layout_exn ~logical_timing_bits:54 ~sequence_bits:1 ~core_bits:4 in
+  let layout = layout_exn ~sequence_bits:1 ~core_bits:24 in
   let capacity = Layout.sequence_capacity layout in
   let allocator = allocator_exn ~layout ~core_id:0 in
   let seen = Hashtbl.create 65_536 in
@@ -97,7 +98,7 @@ let () =
 
 (* Without a logical timing field the source is never read and the sequence is the whole identifier above the core id. *)
 let () =
-  let layout = layout_exn ~logical_timing_bits:0 ~sequence_bits:58 ~core_bits:4 in
+  let layout = layout_exn ~sequence_bits:58 ~core_bits:4 in
   let first = allocator_exn ~layout ~core_id:0 and second = allocator_exn ~layout ~core_id:9 in
   let seen = Hashtbl.create 262_144 in
   let previous = Array.make 16 (-1) in
