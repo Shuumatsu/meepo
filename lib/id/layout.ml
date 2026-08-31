@@ -1,13 +1,18 @@
 type t = { logical_timing_bits : int; sequence_bits : int; core_bits : int }
-type error = Not_positive of { field : string; bits : int } | Budget_exceeded of { requested : int; available : int }
+
+type error =
+  | Negative of { field : string; bits : int }
+  | No_advancing_field
+  | Budget_exceeded of { requested : int; available : int }
 
 let usable_bits = 62
 
 let create ~logical_timing_bits ~sequence_bits ~core_bits =
   let requested = logical_timing_bits + sequence_bits + core_bits in
-  if logical_timing_bits < 1 then Error (Not_positive { field = "logical_timing_bits"; bits = logical_timing_bits })
-  else if sequence_bits < 0 then Error (Not_positive { field = "sequence_bits"; bits = sequence_bits })
-  else if core_bits < 0 then Error (Not_positive { field = "core_bits"; bits = core_bits })
+  if logical_timing_bits < 0 then Error (Negative { field = "logical_timing_bits"; bits = logical_timing_bits })
+  else if sequence_bits < 0 then Error (Negative { field = "sequence_bits"; bits = sequence_bits })
+  else if core_bits < 0 then Error (Negative { field = "core_bits"; bits = core_bits })
+  else if logical_timing_bits + sequence_bits < 1 then Error No_advancing_field
   else if requested > usable_bits then Error (Budget_exceeded { requested; available = usable_bits })
   else Ok { logical_timing_bits; sequence_bits; core_bits }
 

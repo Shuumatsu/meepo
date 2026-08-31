@@ -38,4 +38,6 @@ val core_id : t -> int
 
 val allocate : t -> Id.t
 (** Strictly greater than every identifier this allocator returned before, and distinct from every identifier another allocator
-    of the same space returns. *)
+    of the same space returns.
+
+    A layout without a logical timing field makes this a counter that does not read the source. *)

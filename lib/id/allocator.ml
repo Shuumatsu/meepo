@@ -14,6 +14,7 @@ type t = {
   mutable logical_timing : int;
   mutable sequence : int;
   core_id : int;
+  timed : bool;
   source_shift : int;
   sequence_bits : int;
   sequence_mask : int;
@@ -31,6 +32,7 @@ let create ~layout ~core_id =
         logical_timing = 0;
         sequence = 0;
         core_id;
+        timed = Layout.logical_timing_bits layout > 0;
         source_shift = Layout.usable_bits - Layout.logical_timing_bits layout - Layout.sequence_bits layout;
         sequence_bits = Layout.sequence_bits layout;
         sequence_mask = Layout.sequence_capacity layout - 1;
@@ -39,16 +41,21 @@ let create ~layout ~core_id =
 
 let core_id allocator = allocator.core_id
 
+(* Without a logical timing field there is nothing for the source to fill, so it is not read and logical timing stays zero,
+   which leaves the packing below returning the sequence unchanged. *)
 let allocate allocator =
-  let source = Source.now () lsr allocator.source_shift in
-  if source > allocator.logical_timing then begin
-    allocator.logical_timing <- source;
-    allocator.sequence <- 0
+  if allocator.timed then begin
+    let source = Source.now () lsr allocator.source_shift in
+    if source > allocator.logical_timing then begin
+      allocator.logical_timing <- source;
+      allocator.sequence <- 0
+    end
+    else if allocator.sequence < allocator.sequence_mask then allocator.sequence <- allocator.sequence + 1
+    else begin
+      allocator.logical_timing <- allocator.logical_timing + 1;
+      allocator.sequence <- 0
+    end
   end
-  else if allocator.sequence < allocator.sequence_mask then allocator.sequence <- allocator.sequence + 1
-  else begin
-    allocator.logical_timing <- allocator.logical_timing + 1;
-    allocator.sequence <- 0
-  end;
+  else allocator.sequence <- allocator.sequence + 1;
   (((allocator.logical_timing lsl allocator.sequence_bits) lor allocator.sequence) lsl allocator.core_bits)
   lor allocator.core_id

@@ -94,3 +94,26 @@ let () =
     assert (!per_timing <= capacity)
   done;
   assert !carried
+
+(* Without a logical timing field the source is never read and the sequence is the whole identifier above the core id. *)
+let () =
+  let layout = layout_exn ~logical_timing_bits:0 ~sequence_bits:58 ~core_bits:4 in
+  let first = allocator_exn ~layout ~core_id:0 and second = allocator_exn ~layout ~core_id:9 in
+  let seen = Hashtbl.create 262_144 in
+  let previous = Array.make 16 (-1) in
+  for step = 1 to 50_000 do
+    List.iter
+      (fun allocator ->
+        let id = Meepo_id.allocate allocator in
+        let core = Meepo_id.core_id allocator in
+        assert (Id.logical_timing ~layout id = 0);
+        assert (Id.sequence ~layout id = step);
+        assert (Id.core_id ~layout id = core);
+        assert (Id.to_int id > previous.(core));
+        previous.(core) <- Id.to_int id;
+        let key = Id.to_int id in
+        assert (not (Hashtbl.mem seen key));
+        Hashtbl.add seen key ())
+      [ first; second ]
+  done;
+  assert (Hashtbl.length seen = 100_000)
