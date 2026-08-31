@@ -1,0 +1,149 @@
+module Client = Meepo_serving.Client
+module Client_id = Meepo_serving.Client_id
+module Config = Meepo_serving.Config
+module Disconnect = Meepo_serving.Disconnect
+module Handler = Meepo_serving.Handler
+module Sink = Meepo_serving.Sink
+
+let peer = `Tcp (Eio.Net.Ipaddr.V4.loopback, 6379)
+let config = { Config.default with read_chunk_bytes = 64; output_initial_bytes = 64; output_limit_bytes = 32 }
+
+let send client text = Sink.write (Client.sink client) (fun out -> Sink.Bytes_out.string out text)
+
+type observed = { mutable frames : string list; mutable reason : Disconnect.t option; mutable errors : int }
+
+let handler ?(on_frame = fun client frame -> ignore (send client (frame ^ "!"))) () =
+  let observed = { frames = []; reason = None; errors = 0 } in
+  let handler =
+    {
+      Handler.connect = (fun client -> client);
+      handle =
+        (fun client frame ->
+          observed.frames <- frame :: observed.frames;
+          on_frame client frame);
+      decode_error =
+        (fun client _ ->
+          observed.errors <- observed.errors + 1;
+          ignore (send client "-ERR protocol\n"));
+      disconnect = (fun _ reason -> observed.reason <- Some reason);
+    }
+  in
+  (handler, observed)
+
+let run ?stop ~handler actions =
+  let flow = Recording_flow.create actions in
+  let reason =
+    Meepo_serving.handle ~config ~id:(Client_id.Internal.fresh ()) ~peer ?stop ~decoder:Line_frames.decoder ~handler
+      (Recording_flow.flow flow)
+  in
+  (reason, flow)
+
+let frames observed = List.rev observed.frames
+
+(* Two frames arriving in one read are executed in order, and their replies
+   leave in a single write: nothing decides when to flush. *)
+let test_pipelining () =
+  Eio_mock.Backend.run @@ fun () ->
+  let handler, observed = handler () in
+  let reason, flow = run ~handler [ Recording_flow.Data "one\ntwo\n"; Recording_flow.Eof ] in
+  assert (frames observed = [ "one"; "two" ]);
+  assert (reason = Disconnect.Peer_closed);
+  assert (observed.reason = Some Disconnect.Peer_closed);
+  assert (Recording_flow.batches flow = [ "one!two!" ])
+
+(* A frame split across two reads is only handled once complete. *)
+let test_partial_frame () =
+  Eio_mock.Backend.run @@ fun () ->
+  let handler, observed = handler () in
+  let reason, flow = run ~handler [ Recording_flow.Data "on"; Recording_flow.Data "e\n"; Recording_flow.Eof ] in
+  assert (frames observed = [ "one" ]);
+  assert (reason = Disconnect.Peer_closed);
+  assert (Recording_flow.written flow = "one!")
+
+(* The handler's error reply is flushed before the connection goes away. *)
+let test_decode_error () =
+  Eio_mock.Backend.run @@ fun () ->
+  let handler, observed = handler () in
+  let reason, flow = run ~handler [ Recording_flow.Data (String.make 40 'x'); Recording_flow.Block ] in
+  assert (frames observed = []);
+  assert (observed.errors = 1);
+  assert (reason = Disconnect.Decode_failed);
+  assert (Recording_flow.written flow = "-ERR protocol\n")
+
+(* Closing from inside the handler still delivers the reply it already wrote. *)
+let test_kill () =
+  Eio_mock.Backend.run @@ fun () ->
+  let handler, observed =
+    handler
+      ~on_frame:(fun client frame ->
+        ignore (send client (frame ^ "!"));
+        Client.close client)
+      ()
+  in
+  let reason, flow = run ~handler [ Recording_flow.Data "bye\n"; Recording_flow.Block ] in
+  assert (frames observed = [ "bye" ]);
+  assert (reason = Disconnect.Killed);
+  assert (observed.reason = Some Disconnect.Killed);
+  assert (Recording_flow.written flow = "bye!")
+
+let test_stop () =
+  Eio_mock.Backend.run @@ fun () ->
+  let stop, request_stop = Eio.Promise.create () in
+  let handler, observed =
+    handler
+      ~on_frame:(fun client frame ->
+        ignore (send client (frame ^ "!"));
+        if not (Eio.Promise.is_resolved stop) then Eio.Promise.resolve request_stop ())
+      ()
+  in
+  let reason, flow = run ~stop ~handler [ Recording_flow.Data "last\ny\n"; Recording_flow.Block ] in
+  (* The frame already decoded is still executed; the loop stops at the next read. *)
+  assert (frames observed = [ "last"; "y" ]);
+  assert (reason = Disconnect.Server_stopping);
+  assert (Recording_flow.written flow = "last!y!")
+
+let test_output_limit () =
+  Eio_mock.Backend.run @@ fun () ->
+  let rejected = ref None in
+  let handler, observed =
+    handler ~on_frame:(fun client _ -> rejected := Some (send client (String.make 40 'y'))) ()
+  in
+  let reason, _ = run ~handler [ Recording_flow.Data "big\n"; Recording_flow.Block ] in
+  assert (frames observed = [ "big" ]);
+  assert (!rejected = Some (Error Sink.Output_limit_exceeded));
+  assert (reason = Disconnect.Output_limit_exceeded);
+  (* The sink stays closed afterwards. *)
+  assert (observed.reason = Some Disconnect.Output_limit_exceeded)
+
+(* The safety net behind "the fill callback must not suspend": a suspending
+   callback is caught deterministically at the interleaving write. *)
+let test_suspending_fill_is_detected () =
+  Eio_mock.Backend.run @@ fun () ->
+  let caught = ref false in
+  let handler, observed =
+    handler
+      ~on_frame:(fun client _ ->
+        Eio.Fiber.both
+          (fun () ->
+            ignore
+              (Sink.write (Client.sink client) (fun out ->
+                   Eio.Fiber.yield ();
+                   Sink.Bytes_out.string out "slow\n")))
+          (fun () -> ignore (send client "fast\n")))
+      ()
+  in
+  (try ignore (run ~handler [ Recording_flow.Data "go\n"; Recording_flow.Block ]) with
+  | Invalid_argument _ -> caught := true);
+  assert !caught;
+  match observed.reason with
+  | Some (Disconnect.Transport_error (Invalid_argument _)) -> ()
+  | _ -> assert false
+
+let () =
+  test_pipelining ();
+  test_partial_frame ();
+  test_decode_error ();
+  test_kill ();
+  test_stop ();
+  test_output_limit ();
+  test_suspending_fill_is_detected ()

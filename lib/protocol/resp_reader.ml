@@ -28,13 +28,20 @@ let ensure_room reader required =
     end
   end
 
-let feed reader chunk =
-  let length = String.length chunk in
+let append reader length blit =
   if length > 0 then begin
     ensure_room reader length;
-    Bytes.blit_string chunk 0 reader.buffer reader.stop length;
+    blit reader.buffer reader.stop;
     reader.stop <- reader.stop + length
   end
+
+let feed reader chunk =
+  let length = String.length chunk in
+  append reader length (fun buffer position -> Bytes.blit_string chunk 0 buffer position length)
+
+let feed_cstruct reader chunk =
+  let length = Cstruct.length chunk in
+  append reader length (fun buffer position -> Cstruct.blit_to_bytes chunk 0 buffer position length)
 
 type step = Complete of Resp.t * int | Incomplete | Invalid of error
 
