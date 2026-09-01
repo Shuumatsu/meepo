@@ -1,3 +1,5 @@
+module Store = Meepo_storage.Store
+
 type state = Armed | Notified
 type entry = { operation : Operation_id.t; key : string; mutable state : state; sequence : int64 }
 

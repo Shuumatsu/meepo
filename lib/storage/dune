@@ -1,3 +1,4 @@
 (library
  (name meepo_storage)
- (public_name meepo.storage))
+ (public_name meepo.storage)
+ (private_modules value))

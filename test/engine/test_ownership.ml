@@ -1,8 +1,6 @@
-module Local_request = Meepo_engine.Local_request
 module Router = Meepo_engine.Router
 module Shard = Meepo_engine.Shard
 module Shard_id = Meepo_engine.Shard_id
-module String_request = Meepo_engine.String_request
 
 let ok = function Ok value -> value | Error _ -> failwith "expected Ok"
 
@@ -13,7 +11,7 @@ let key_for router shard =
   in
   search 0
 
-let set key = Local_request.String (String_request.Set { key; value = "value" })
+let set shard key = Shard.set shard ~key ~value:"value"
 
 let () =
   let router = ok (Router.create ~shard_count:2) in
@@ -21,18 +19,15 @@ let () =
     match Router.shard_ids router with [ first; second ] -> (first, second) | _ -> failwith "expected two shards"
   in
   let shard = ok (Shard.create ~router ~id:first) in
-  (match Shard.execute shard (set (key_for router second)) with
+  (match set shard (key_for router second) with
   | Rejected (Key_owned_by_other_shard { owner; _ }) -> assert (Shard_id.equal owner second)
   | _ -> failwith "foreign key was accepted");
 
   let local_key = key_for router first in
-  (match Shard.execute shard (set local_key) with
-  | Executed { outcome = Ok (); _ } -> ()
-  | _ -> failwith "local key was rejected");
+  (match set shard local_key with Executed { outcome = Ok (); _ } -> () | _ -> failwith "local key was rejected");
 
   let rejected_from_other_domain =
-    Domain.spawn (fun () ->
-        match Shard.execute shard (set local_key) with Rejected Shard.Called_from_non_owner_domain -> true | _ -> false)
+    Domain.spawn (fun () -> match set shard local_key with Rejected Shard.Called_from_non_owner_domain -> true | _ -> false)
     |> Domain.join
   in
   assert rejected_from_other_domain
