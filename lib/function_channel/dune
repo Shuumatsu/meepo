@@ -1,0 +1,4 @@
+(library
+ (name meepo_function_channel)
+ (public_name meepo.function_channel)
+ (libraries eio))
